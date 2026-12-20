@@ -5,6 +5,7 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -23,6 +24,7 @@ jobs:
         run: make down
   security:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
@@ -33,33 +35,86 @@ jobs:
           failure-threshold: error
       - run: docker run --rm -v "$PWD:/src:ro" -w /src semgrep/semgrep:1.125.0 semgrep scan --metrics=off --config p/default --error backend/app frontend/src
       - run: npm --prefix frontend audit --audit-level=high
-      - run: |
-          pipx run pip-audit -r backend/requirements.txt
-          docker build -t capsah:scan .
-      - uses: aquasecurity/trivy-action@0.35.0
+      - run: pipx run pip-audit -r backend/requirements.txt
+  images:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-qemu-action@v3
         with:
-          image-ref: capsah:scan
+          platforms: arm64
+      - uses: docker/setup-buildx-action@v3
+      - name: Build AMD64 dan ARM64 dalam satu arsip OCI
+        uses: docker/build-push-action@v6
+        timeout-minutes: 10
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          outputs: type=oci,dest=${{ runner.temp }}/capsah.tar
+          tags: ghcr.io/${{ github.repository }}/app:sha-${{ github.sha }}
+          cache-from: type=gha,scope=capsah
+          cache-to: type=gha,scope=capsah,mode=max
+          no-cache-filters: api
+      - name: Pisahkan image untuk pemindaian dan periksa arsitekturnya
+        run: |
+          if ! command -v skopeo; then
+            sudo apt-get update
+            sudo apt-get install -y skopeo
+          fi
+          cd "$RUNNER_TEMP"
+          for arch in amd64 arm64; do
+            skopeo --override-arch "$arch" copy oci-archive:capsah.tar "docker-archive:$arch.tar"
+            test "$(skopeo inspect --format '{{.Architecture}}' "docker-archive:$arch.tar")" = "$arch"
+          done
+      - name: Trivy AMD64
+        uses: aquasecurity/trivy-action@0.35.0
+        with:
+          input: ${{ runner.temp }}/amd64.tar
           severity: HIGH,CRITICAL
           exit-code: '1'
+      - name: Trivy ARM64
+        uses: aquasecurity/trivy-action@0.35.0
+        with:
+          input: ${{ runner.temp }}/arm64.tar
+          severity: HIGH,CRITICAL
+          exit-code: '1'
+      # Hanya arsip yang lulus kedua pemindaian dapat diteruskan ke GHCR.
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        with:
+          name: capsah-oci
+          path: ${{ runner.temp }}/capsah.tar
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
   publish:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [test, security]
+    needs: [test, security, images]
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: read
       packages: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: docker/setup-qemu-action@v3
-      - uses: docker/setup-buildx-action@v3
+      - uses: actions/download-artifact@v4
+        with:
+          name: capsah-oci
+      - name: Siapkan Skopeo
+        run: |
+          if ! command -v skopeo; then
+            sudo apt-get update
+            sudo apt-get install -y skopeo
+          fi
       - uses: docker/login-action@v3
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - uses: docker/build-push-action@v6
-        with:
-          context: .
-          platforms: linux/amd64,linux/arm64
-          push: true
-          tags: ghcr.io/${{ github.repository }}/app:sha-${{ github.sha }}
+      - name: Terbitkan arsip yang telah dipindai dan verifikasi kedua platform
+        env:
+          IMAGE: ghcr.io/${{ github.repository }}/app:sha-${{ github.sha }}
+        run: |
+          skopeo copy --all --preserve-digests oci-archive:capsah.tar "docker://$IMAGE"
+          skopeo inspect --raw "docker://$IMAGE" | jq -e '
+            [.manifests[].platform | select(.os == "linux") | .architecture] | sort == ["amd64", "arm64"]'
