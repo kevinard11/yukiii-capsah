@@ -1,0 +1,19 @@
+services:
+  capsah:
+    build: {target: api}
+    volumes: ["./backend/app:/app/app:ro","./frontend/dist:/app/dist:ro"]
+    command: ["sh","-ec","alembic upgrade head && exec uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload"]
+  vite:
+    image: node:22-alpine
+    working_dir: /src
+    environment:
+      API_TARGET: http://capsah:8000
+    volumes: ["./frontend:/src","deps:/src/node_modules"]
+    ports: ["127.0.0.1:5186:5186"]
+    command: ["sh","-ec","npm ci --ignore-scripts && npm run build && npm run dev"]
+    healthcheck:
+      test: ["CMD","wget","-qO-","http://127.0.0.1:5186/"]
+      interval: 3s
+      retries: 45
+volumes:
+  deps:

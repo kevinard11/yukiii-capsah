@@ -1,0 +1,28 @@
+services:
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: capsah
+      POSTGRES_DB: capsah
+      POSTGRES_PASSWORD: ${CAPSAH_DB_PASSWORD:-capsah-local}
+    volumes:
+      - data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL","pg_isready -h 127.0.0.1 -U capsah"]
+      interval: 2s
+      retries: 25
+  capsah:
+    build: .
+    ports: ["127.0.0.1:8011:8000"]
+    environment:
+      DATABASE_URL: postgresql+psycopg://capsah:${CAPSAH_DB_PASSWORD:-capsah-local}@postgres/capsah
+      SESSION_URL: ${SESSION_URL:-http://host.docker.internal:8080/session}
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    depends_on:
+      postgres: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD","python","-c","import urllib.request as u; u.urlopen('http://127.0.0.1:8000/api/health')"]
+      interval: 3s
+      retries: 20
+volumes:
+  data:

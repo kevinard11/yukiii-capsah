@@ -1,0 +1,12 @@
+.env*
+!.env.example
+node_modules/
+dist/
+.dev/
+.venv/
+__pycache__/
+.pytest_cache/
+*.pyc
+*.db
+test-results/
+.ruff_cache/

@@ -1,0 +1,12 @@
+services:
+  capsah:
+    environment:
+      SESSION_URL: ${SESSION_URL:-http://kevinside-capsah-auth:8080/session}
+    networks:
+      default:
+      edge:
+        aliases: [capsah-banting]
+networks:
+  edge:
+    external: true
+    name: yukiii-edge

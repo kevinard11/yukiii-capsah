@@ -1,1 +1,118 @@
-# yukiii-capsah
+# Capsah
+
+Game kartu KevInside dengan Vue 3, Pinia, TypeScript, FastAPI dan PostgreSQL 18.
+Baca [aturan dan keputusan awal](GAME_RULES.md) sebelum mengubah engine.
+
+## Menjalankan di laptop
+
+Gunakan Docker Compose v2 dan Make. Jalankan satu mode pada satu waktu
+karena keduanya memakai port API 8011. Perintah start menunggu healthcheck,
+lalu mengembalikan terminal. Pengunduhan awal memerlukan internet.
+
+| Kebutuhan | Perintah |
+| --- | --- |
+| DEV dengan Vite dan reload Python | `make dev` lalu buka http://localhost:5186 |
+| Ikuti log atau hentikan DEV | `make dev-logs` atau `make dev-stop` |
+| Docker dengan aset hasil build | `make up` lalu buka http://localhost:8011 |
+| Ikuti log atau hentikan Docker | `make logs` atau `make down` |
+| Tes Python dan PostgreSQL sementara, lalu Vitest | `make test` |
+| ESLint dan build frontend sesudah instalasi npm | `npm --prefix frontend run lint && make build` |
+
+DEV memakai volume database sendiri. Perintah stop mempertahankan data.
+PostgreSQL tidak membuka port ke host. Kredensial bawaan hanya untuk lokal.
+Gunakan CAPSAH_DB_PASSWORD yang unik dan aman untuk URL sebelum menyiapkan volume baru.
+Untuk melihat perubahan frontend DEV langsung gunakan port 5186.
+Iframe KevInside membaca frontend/dist, jalankan make build setelah mengubah UI.
+Setelah menambahkan revisi Alembic, jalankan ulang make dev.
+
+## Integrasi KevInside
+
+Gunakan branch enjoy-capsah di KevInside bersama branch capsah-game di sini.
+Jalankan make dev di kedua repo untuk mode pengembangan atau make up di keduanya
+untuk Docker. KevInside memerlukan dependensi lab seperti biasa. Jalankan migrasi
+052 di database KevInside lewat prosedur startup normal agar admin dan user
+mendapat izin capsah/read. Di DEV, Capsah meminta sesi ke host.docker.internal
+pada port 8080. Docker memakai alias kevinside-capsah-auth di jaringan yukiii-edge.
+SESSION_URL dapat diatur ke URL internal /session milik backend Go tepercaya.
+
+Masuk ke Enjoy → Capsah untuk bermain sebagai tamu. Setelah login,
+pilih Capsah di dashboard. Gunakan Main dengan bot untuk menyimpan
+pertandingan atau Buat ruang untuk bermain bersama. Bagikan kode kepada
+pemain lain. Masing-masing login lewat browser sendiri lalu pilih Gabung.
+Saat semua kursi terisi, permainan dimulai. Buka Permainan terakhir untuk
+melanjutkan atau melihat hasil dan replay. Lobi menampilkan 30 permainan terakhir.
+Cookie tamu berakhir saat sesi browser berakhir. Data tamu tanpa aktivitas
+24 jam dibersihkan saat permainan tamu baru dibuat.
+
+## Bermain bergantian dan mengatur kartu
+
+Pilih Main bergantian dan isi nama unik untuk setiap kursi. Serahkan perangkat
+kepada pemain yang namanya muncul. Tekan Buka untuk melihat kartu sendiri.
+Semua kursi berbagi satu sesi, sehingga pemain tetap perlu saling percaya.
+Untuk sesi terpisah, gunakan ruang setelah login. Pemilik dapat menekan Stop
+dan mengonfirmasi untuk mengakhiri permainan tanpa memasukkannya ke klasemen.
+
+Seret kartu atau pilih Susun dan sentuh dua posisi. Angka dan Simbol mengurutkan
+tampilan sementara. Tekan Kembali untuk memulihkan susunan pribadi. Petunjuk
+lain mengganti saran dan Matikan petunjuk mengembalikan pilihan sebelumnya.
+Buka Riwayat untuk melihat ringkasan kartu keluar dan pilih putaran untuk
+memeriksa langkah setiap pemain.
+
+## Pengacakan di server
+
+Setiap kartu fisik mempunyai ID unik. Server mengeluarkan kartu pilihan
+pemain sebelum mengacak sisanya dengan random.SystemRandom().shuffle dari
+Python yang menggunakan sumber acak sistem operasi. Pengaturan kursi acak
+hanya mengubah urutan giliran. Dek selalu diacak.
+
+Server menyisihkan sisa pembagian dari awal hasil acakan. Jika pembuka
+memerlukan angka 3 tetapi semua 3 ikut tersisih, server mengulang seluruh
+acakan. Kartu dibagikan bergiliran dan diurutkan per tangan setelah dibagi.
+Server memvalidasi giliran dan kepemilikan kartu. Pemain belum bisa memverifikasi
+pengacakan server secara independen.
+
+## Membaca kode dari satu langkah
+
+1. [cards.py](backend/app/engine/cards.py) mengodekan kartu sebagai 54 × indeks dek
+   ditambah indeks wajah. Misalnya kartu 0 dan 54 sama-sama 3♦ tetapi berbeda fisik.
+   classify mengembalikan daftar nilai yang dapat dibandingkan berurutan oleh Python.
+2. [game.py](backend/app/engine/game.py) mengurus pembagian, play, advance dan reset.
+   hint hanya melihat kartu sendiri, meja dan aturan. Kandidat disusun per angka
+   dan simbol. Saran bersifat heuristik dan tidak mencakup semua kemungkinan.
+3. [rooms.py](backend/app/rooms.py) memakai SQLAlchemy dan kunci baris untuk
+   memproses satu aksi per meja. Snapshot dan riwayat ada di JSONB. Versi
+   langkah menolak aksi kedaluwarsa. view menyaring kartu dan pilihan suit.
+4. [main.py](backend/app/main.py) memeriksa cookie melalui /session dan izin
+   melalui /api/rbac/me. Aksi dikirim melalui POST /api/capsah-banting.
+   WebSocket /ws/capsah-banting/{kode} mengirim perubahan tampilan per pemain.
+   Satu koneksi mengecek status berkala tiap 0,8 detik. Gunakan satu replika awal.
+5. [store.ts](frontend/src/store.ts) menyimpan respons dan pilihan sementara.
+   [App.vue](frontend/src/App.vue) menampilkan lobi, meja, pengaturan dan riwayat.
+
+## Pengujian dan rilis
+
+Gunakan Node 22+ untuk tes frontend lokal. Dengan DEV aktif, jalankan dari frontend:
+
+```sh
+npm ci --ignore-scripts
+npx playwright install chromium
+npx playwright test e2e/game.spec.ts
+```
+
+Untuk menguji iframe gunakan BASE=http://localhost:5199/enjoy/capsah.
+Tes account.spec.ts memerlukan CAPSAH_TEST_AUTH=1, frontend KevInside
+localhost:5199, origin tersebut diizinkan backend, dan database khusus pengujian
+karena dua akun baru akan dibuat. Jangan gunakan database pengguna.
+
+Workflow push.yml menguji kode dan image. Setelah semua job lulus pada push main,
+satu image ghcr.io/kevinard11/yukiii-capsah/app bertag sha-<commit> berisi
+FastAPI dan hasil build Vue. Database disiapkan melalui alembic upgrade head.
+
+## Batas deployment
+
+Untuk Cloudra, siapkan role dan database capsah terpisah pada PostgreSQL bersama.
+Atur DATABASE_URL dengan driver postgresql+psycopg dan SESSION_URL ke backend
+internal. Arahkan /apps/capsah-banting/, /api/capsah-banting dan
+/ws/capsah-banting/ ke port 8000 Capsah sebelum aturan umum /api.
+Teruskan Host, Origin, cookie dan upgrade WebSocket. Gunakan HTTPS.
+Konfigurasi VPS, Codespaces, K3s dan penerbitan image belum diterapkan.
