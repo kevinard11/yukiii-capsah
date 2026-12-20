@@ -22,7 +22,7 @@ const rules = reactive({
   left: false,
   shuffle: false,
   bomb: true,
-
+  waris: false,
   no_two: true,
   seconds: 0,
   level: "medium",
@@ -64,22 +64,15 @@ const named = computed(
     names.value.every(Boolean) &&
     new Set(names.value.map((n) => n.toLowerCase())).size === rules.players,
 );
-const closed = computed(
-  () =>
-    g.value?.local &&
-    !g.value.done &&
-    !g.value.hand.length &&
-    !g.value.duel?.length,
-);
 const opened = ref(-1);
-const covered = computed(
-  () =>
-    closed.value ||
-    (g.value?.local &&
-      !g.value.done &&
-      g.value.duel?.length &&
-      opened.value !== g.value.version),
-);
+const covered = computed(() => {
+  const game = g.value;
+  if (!game?.local || game.done) return false;
+  // Pemenang WARIS sudah tidak punya kartu, tetapi perlu menerima perangkat.
+  if (game.waris?.length || game.duel?.length)
+    return opened.value !== game.version;
+  return !game.hand.length;
+});
 const flight = ref<PlayEvent>();
 let flightTimer: number;
 watch(
@@ -248,6 +241,16 @@ onUnmounted(() => clearInterval(clock));
             </select>
           </div>
         </div>
+        <label class="waris-option">
+          <input type="checkbox" v-model="rules.waris" />
+          <span
+            ><strong>WARIS</strong
+            ><small
+              >Jika kartu terakhir tak terkalahkan, pilih pembuka putaran
+              berikutnya.</small
+            ></span
+          >
+        </label>
         <details>
           <summary>Aturan tambahan</summary>
           <div class="checks">
@@ -301,7 +304,7 @@ onUnmounted(() => clearInterval(clock));
         </button>
         <p class="deal">
           {{ count }} kartu · {{ Math.floor(count / rules.players) }} per pemain
-          · {{ rest }} {{ rules.auto ? "dibuang" : "tersisa" }}
+          · {{ rest }} {{ rules.auto ? "kartu tertinggi dibuang" : "tersisa" }}
         </p>
         <button
           class="gold full"
@@ -445,11 +448,13 @@ onUnmounted(() => clearInterval(clock));
           </div>
           <div class="turn">
             {{
-              g.bombOnly
-                ? "Kesempatan BOM · " + g.names[g.turn]
-                : myTurn && !g.local
-                  ? "Giliran Anda"
-                  : "Giliran " + g.names[g.turn]
+              g.waris?.length
+                ? "WARIS · " + g.names[g.turn]
+                : g.bombOnly
+                  ? "Kesempatan BOM · " + g.names[g.turn]
+                  : myTurn && !g.local
+                    ? "Giliran Anda"
+                    : "Giliran " + g.names[g.turn]
             }}
             {{
               g.deadline
@@ -469,7 +474,31 @@ onUnmounted(() => clearInterval(clock));
           <p>
             Serahkan perangkat kepada <strong>{{ g.names[g.turn] }}</strong>
           </p>
-          <button class="gold" :disabled="busy" @click="reveal">Buka</button>
+          <button class="gold" :disabled="busy" @click="reveal">
+            {{ g.waris?.length ? "Buka WARIS" : "Buka" }}
+          </button>
+        </div>
+        <div v-else-if="g.waris?.length" class="waris-panel">
+          <strong>WARIS · {{ g.names[g.turn] }}</strong>
+          <template v-if="g.me === g.turn">
+            <p>
+              Kartu terakhir Anda tidak dikalahkan. Siapa yang membuka putaran
+              {{ g.round + 1 }}?
+            </p>
+            <div class="waris-choices">
+              <button
+                v-for="p in g.waris"
+                :key="p"
+                :disabled="busy"
+                @click="send('inherit', { target: p })"
+              >
+                {{ g.names[p] }} <small>{{ g.counts[p] }} kartu</small>
+              </button>
+            </div>
+          </template>
+          <p v-else>
+            Menunggu {{ g.names[g.turn] }} menunjuk pembuka putaran berikutnya.
+          </p>
         </div>
         <template v-else>
           <PlayerHand v-if="!g.duel.length" :key="g.me" @choose="choose" />
@@ -558,7 +587,9 @@ onUnmounted(() => clearInterval(clock));
           otomatis</label
         >
         <p>
-          Ketuk kartu untuk mengeluarkannya. Ketuk lagi untuk mengembalikan.
+          Buang otomatis mengambil Joker lebih dulu, lalu 2♠, 2♥, 2♣, 2♦ dan
+          seterusnya. Ketuk kartu untuk mengeluarkannya. Ketuk lagi untuk
+          mengembalikan.
         </p>
         <DiscardedCards title="Dibuang manual" :cards="manualDiscards" />
         <button @click="excluded = []">Aktifkan semua</button>
@@ -618,6 +649,13 @@ onUnmounted(() => clearInterval(clock));
           atau lima kartu. Urutan lima kartu dari rendah ke tinggi adalah
           straight, flush, full house, straight flush, lalu empat sejenis + satu
           kartu. Dalam straight, 2 hanya boleh di awal.
+        </p>
+        <h3>WARIS</h3>
+        <p>
+          Aktifkan sebelum bermain. Jika kartu terakhir tidak dikalahkan,
+          pemenang menunjuk satu pemain yang masih memegang kartu, termasuk yang
+          lewat. Bot atau waktu habis mengikuti urutan meja. BOM tetap mengikuti
+          aturan Charity.
         </p>
         <h3>Lewat dan BOM</h3>
         <p>

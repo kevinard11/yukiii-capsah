@@ -20,6 +20,8 @@ test("Buka lobi, mainkan satu langkah dan lanjutkan", async ({ page }) => {
     "Dibuang otomatis · 2",
   );
   await expect(board.locator(".discarded span")).toHaveCount(2);
+  await expect(board.locator(".discarded")).toContainText("Joker merah");
+  await expect(board.locator(".discarded")).toContainText("Joker hitam");
   await board.getByRole("button", { name: "Tutup", exact: true }).click();
   await board.getByText("Petunjuk").click();
   await expect(board.locator(".gold").last()).toBeEnabled();

@@ -88,3 +88,30 @@ def test_handoff_and_stop(monkeypatch):
     assert process(a, Action(action="stop", code=code))["stopped"]
     assert process(b, Action(action="read", code=code))["done"]
     assert not process(a, Action(action="list"))["ranking"]
+
+
+@pytest.mark.skipif(
+    not os.getenv("CAPSAH_TEST_DATABASE"), reason="Perlu PostgreSQL khusus uji"
+)
+def test_waris_room(monkeypatch):
+    monkeypatch.setenv("DATABASE_URL", os.environ["CAPSAH_TEST_DATABASE"])
+    from app.main import Action, Rules
+    from app.rooms import process
+
+    a, b, c = [(secrets.token_hex(), name) for name in ("Ana", "Bayu", "Cici")]
+    rules = Rules(players=3, waris=True, first=0, excluded=list(range(3, 54)))
+    code = process(a, Action(action="room", rules=rules))["code"]
+    process(b, Action(action="join", code=code))
+    process(c, Action(action="join", code=code))
+    card = process(a, Action(action="read", code=code))["hand"][0]
+    process(a, Action(action="play", code=code, version=0, moves=[(card, card)]))
+    process(b, Action(action="play", code=code, version=1))
+    process(c, Action(action="play", code=code, version=2))
+    assert process(a, Action(action="read", code=code))["waris"] == [1, 2]
+    choose = Action(action="inherit", code=code, version=3, target=2)
+    with pytest.raises(ValueError):
+        process(b, choose)
+    assert process(a, choose)["turn"] == 2
+    with pytest.raises(ValueError):
+        process(a, choose)
+    assert process(c, Action(action="read", code=code))["round"] == 2

@@ -18,17 +18,13 @@ def create(rules, names, humans):
         len(cards) >= n and (rules["auto"] or len(cards) % n == 0),
         "Atur jumlah kartu agar terbagi rata.",
     )
-    # Setiap indeks fisik unik. Ulangi seluruh acakan jika syarat pembuka
-    # gagal agar tidak ada kursi yang selalu menerima kartu pengganti.
+    # Acak dahulu supaya kartu setara (termasuk dua warna joker) punya
+    # peluang sama untuk dibuang. Urutan kartu yang dibagikan tetap acak.
+    rng.shuffle(cards)
     discard = len(cards) % n
-    need_three = rules["first"] == -1
-    require(not need_three or any(c % 54 < 4 for c in cards), "Pilih pembuka manual.")
-    while True:
-        rng.shuffle(cards)
-        if not need_three or any(c % 54 < 4 for c in cards[discard:]):
-            break
-    discarded = cards[:discard]
-    cards = cards[discard:]
+    discarded = sorted(cards, key=lambda c: min(c % 54, 52), reverse=True)[:discard]
+    removed = set(discarded)
+    cards = [c for c in cards if c not in removed]
     order = list(range(n))
     if rules["shuffle"]:
         rng.shuffle(order)
@@ -89,8 +85,32 @@ def reset(g, winner):
         duel=[],
         round=g["round"] + 1,
         reactions=[],
+        waris=[],
         turn=winner if g["hands"][winner] else cycle(g, winner)[0],
     )
+
+
+def close_round(g, winner):
+    # Tunggu semua balasan dan suit selesai. BOM memiliki aturan charity sendiri.
+    if g["rules"].get("waris") and not g["hands"][winner]:
+        g.update(turn=winner, waris=cycle(g, winner), duel=[])
+    else:
+        reset(g, winner)
+
+
+def inherit(g, p, target, automatic=False):
+    require(not g["done"] and g["turn"] == p, "Tunggu giliran Anda.")
+    require(target in g.get("waris", []), "Pilih pemain aktif untuk membuka putaran.")
+    label = "WARIS otomatis" if automatic else "WARIS"
+    g["history"].append({
+        "player": p,
+        "round": g["round"],
+        "moves": [],
+        "label": f"{label} → {g['names'][target]}",
+        "target": target,
+    })
+    reset(g, target)
+    clock(g)
 
 
 def advance(g, p, bomb=False):
@@ -114,11 +134,12 @@ def advance(g, p, bomb=False):
         g["duel"] = g["leaders"][:]
         g["turn"] = g["duel"][0]
     else:
-        reset(g, g["leaders"][0])
+        close_round(g, g["leaders"][0])
 
 
 def play(g, p, moves, sign=None):
     require(not g["done"] and g["turn"] == p, "Tunggu giliran Anda.")
+    require(not g.get("waris"), "Tentukan pembuka putaran berikutnya.")
     event = {"player": p, "round": g["round"], "moves": moves}
     hand = g["hands"][p]
     bomb = False
@@ -145,7 +166,7 @@ def play(g, p, moves, sign=None):
             g["duel"].remove(rival if winner == p else p)
             event["winner"] = winner
         if len(g["duel"]) == 1:
-            reset(g, winner)
+            close_round(g, winner)
         else:
             g["turn"] = g["duel"][0]
     elif not moves:
@@ -252,7 +273,9 @@ def auto_turn(g):
         return False
     if time.time() - g["since"] < 0.65:
         return False
-    if g["duel"]:
+    if g.get("waris"):
+        inherit(g, p, g["waris"][0], automatic=True)
+    elif g["duel"]:
         play(g, p, [], rng.randrange(3))
     else:
         play(

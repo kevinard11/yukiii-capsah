@@ -733,3 +733,45 @@ aside {
  .row.hand-menu button{padding:6px 8px}
 }
 @media(prefers-reduced-motion:reduce){.flight{display:none}.flight~.pile>div{visibility:visible}}
+
+.waris-option, .waris-panel {
+  background: #ffffff09;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 12px 16px;
+  margin: 12px 0;
+}
+.waris-option {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  cursor: pointer;
+}
+.waris-option:has(:checked) {
+  background: #ffda8e12;
+  border-color: var(--gold);
+}
+.waris-option strong, .waris-panel strong {
+  color: var(--gold);
+  letter-spacing: .07em;
+}
+.waris-option small, .waris-choices small {
+  display: block;
+  font-weight: 400;
+  font-size: 13px;
+}
+.waris-panel {
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.waris-choices {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin: 12px 0;
+}
+.waris-choices button {
+  min-width: min(130px, 100%);
+  border-color: var(--gold);
+}
