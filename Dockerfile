@@ -1,4 +1,4 @@
-FROM python:3.12-alpine3.24 AS api
+FROM python:3.12-alpine3.25 AS api
 WORKDIR /app
 RUN apk upgrade --no-cache
 COPY backend/requirements.txt .
@@ -13,7 +13,8 @@ RUN pip install --no-cache-dir pytest ruff
 USER 10001:10001
 CMD ["python","-m","pytest","-p","no:cacheprovider"]
 
-FROM node:22-alpine AS web
+# Aset Vue bersifat statis. Jalankan Node secara native, tanpa emulasi QEMU.
+FROM --platform=$BUILDPLATFORM node:22-alpine AS web
 WORKDIR /src
 COPY frontend/package*.json .
 RUN npm ci --ignore-scripts

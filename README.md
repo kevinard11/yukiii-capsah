@@ -104,7 +104,13 @@ Tes account.spec.ts memerlukan CAPSAH_TEST_AUTH=1, frontend KevInside
 localhost:5199, origin tersebut diizinkan backend, dan database khusus pengujian
 karena dua akun baru akan dibuat. Jangan gunakan database pengguna.
 
-Workflow push.yml menguji kode dan image. Setelah semua job lulus pada push main,
+Workflow push.yml menguji kode dan membangun image AMD64 dan ARM64.
+BuildKit menjalankan Node pada arsitektur runner untuk menghasilkan aset Vue
+sekali saja. Cache GitHub Actions mempercepat build berikutnya. Tahap API
+tetap memperbarui paket Alpine. Build image dibatasi 10 menit.
+Trivy memeriksa kedua arsitektur dan memblokir temuan HIGH atau CRITICAL.
+Job publish menyalin arsip OCI yang sudah diperiksa dan memverifikasi
+kedua arsitektur pada manifest GHCR. Setelah semua job lulus pada push main,
 satu image ghcr.io/kevinard11/yukiii-capsah/app bertag sha-<commit> berisi
 FastAPI dan hasil build Vue. Database disiapkan melalui alembic upgrade head.
 
@@ -115,4 +121,4 @@ Atur DATABASE_URL dengan driver postgresql+psycopg dan SESSION_URL ke backend
 internal. Arahkan /apps/capsah-banting/, /api/capsah-banting dan
 /ws/capsah-banting/ ke port 8000 Capsah sebelum aturan umum /api.
 Teruskan Host, Origin, cookie dan upgrade WebSocket. Gunakan HTTPS.
-Konfigurasi VPS, Codespaces, K3s dan penerbitan image belum diterapkan.
+Konfigurasi VPS, Codespaces, dan K3s belum diterapkan.
