@@ -69,12 +69,13 @@ export const useTable = defineStore("table", () => {
   }
   function connect(code: string) {
     ws?.close();
-    const socket = new WebSocket(
-      (location.protocol === "https:" ? "wss://" : "ws://") +
-        location.host +
-        "/ws/capsah-banting/" +
-        code,
+    // Gunakan origin halaman agar HTTPS selalu terhubung melalui WSS.
+    const endpoint = new URL(
+      `/ws/capsah-banting/${encodeURIComponent(code)}`,
+      location.origin,
     );
+    endpoint.protocol = location.protocol === "https:" ? "wss:" : "ws:";
+    const socket = new WebSocket(endpoint);
     ws = socket;
     socket.onmessage = (e) => {
       if (socket === ws) {
