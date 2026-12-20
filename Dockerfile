@@ -1,5 +1,6 @@
 FROM python:3.12-alpine3.24 AS api
 WORKDIR /app
+RUN apk upgrade --no-cache
 COPY backend/requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 COPY backend/ .
