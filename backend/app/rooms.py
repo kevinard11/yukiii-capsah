@@ -7,7 +7,7 @@ from sqlalchemy import bindparam, create_engine, text
 from sqlalchemy.dialects.postgresql import JSONB
 
 from .engine.cards import require
-from .engine.game import auto_turn, create, hint, play, view
+from .engine.game import auto_turn, create, hint, inherit, play, view
 
 db = create_engine(
     os.environ["DATABASE_URL"], pool_size=4, max_overflow=2, pool_pre_ping=True
@@ -157,7 +157,7 @@ def process(user, a):
                     )
                     state["opened_version"] = a.version
                     dirty = True
-                if state.get("local") and a.action in ("arrange", "hint", "play"):
+                if state.get("local") and a.action in ("arrange", "hint", "play", "inherit"):
                     require(
                         state.get("opened_version") == len(state["history"]),
                         "Buka kartu terlebih dahulu.",
@@ -171,14 +171,17 @@ def process(user, a):
                     )
                     state["hands"][seat] = a.order
                     dirty = True
-                if a.action in ("play", "hint"):
+                if a.action in ("play", "hint", "inherit"):
                     require(
                         not state["done"]
                         and a.version == len(state["history"])
                         and state["turn"] == seat,
                         "Giliran sudah berubah.",
                     )
-                    if a.action == "hint":
+                    if a.action == "inherit":
+                        inherit(state, seat, a.target)
+                    elif a.action == "hint":
+                        require(not state.get("waris"), "Pilih pembuka putaran berikutnya.")
                         return {
                             "hint": hint(
                                 state["hands"][seat],
@@ -188,7 +191,8 @@ def process(user, a):
                                 bool(state.get("reactions")),
                             )
                         }
-                    play(state, seat, a.moves, a.sign)
+                    else:
+                        play(state, seat, a.moves, a.sign)
                     dirty = True
             if state.get("local"):
                 seat = state["turn"]

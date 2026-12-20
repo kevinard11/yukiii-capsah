@@ -4,7 +4,9 @@
 
 Pilih 2–10 pemain dan 1–3 dek. Tiap dek berisi 52 kartu dan dua joker.
 Editor menonaktifkan kartu fisik per dek. Pada mode otomatis, server mengacak
-dan menyisihkan sisa pembagian. Contoh 162 kartu untuk 5 pemain menghasilkan
+dan membuang kartu tertinggi sebanyak sisa pembagian setelah pilihan manual.
+Kedua Joker setara dan dibuang lebih dulu, disusul 2♠, 2♥, 2♣, 2♦,
+A♠ dan seterusnya. Jika nilainya sama, server memilih secara acak. Contoh 162 kartu untuk 5 pemain menghasilkan
 32 kartu per orang dan 2 kartu disisihkan. Pada mode manual, jumlah kartu
 harus habis dibagi. Posisi mengikuti urutan kursi pilihan atau acakan server.
 
@@ -33,10 +35,23 @@ Urutan lima kartu di tabel dari lemah ke kuat. Straight memperlakukan 2
 sebagai nilai terendah. 2–3–4–5–6 dan 10–J–Q–K–A sah. J–Q–K–A–2 tidak sah
 sebagai straight. Balasan biasa memerlukan jumlah kartu yang sama.
 
-## Keputusan awal untuk kasus khusus
+## WARIS
+
+WARIS dapat diaktifkan sebelum bermain. Secara bawaan opsi ini mati.
+Jika kartu terakhir seorang pemain tidak terkalahkan setelah semua respons
+dan suit selesai, ia menunjuk pembuka putaran berikutnya. Pilihan mencakup
+semua pemain yang masih memiliki kartu, termasuk pemain yang sempat lewat.
+Dalam mode satu perangkat, serahkan perangkat kepada pemenang untuk memilih.
+Penerima membuka kartunya sendiri setelah giliran berpindah.
+
+Keputusan dicatat di riwayat putaran yang baru dimenangkan. Bot dan pemain
+yang kehabisan waktu mengikuti urutan kursi aktif. Jika kartu terakhir
+dikalahkan, terjadi BOM atau pertandingan berakhir, WARIS tidak dijalankan.
+
+## Kasus khusus
 
 - Lewat berlaku sampai putaran berikutnya. Pemenang membuka kembali. Bila ia
-  kehabisan kartu, kursi aktif berikutnya membuka sesuai arah permainan.
+  kehabisan kartu dan WARIS mati, kursi aktif berikutnya membuka sesuai arah permainan.
 - Nilai identik tertinggi masuk suit setelah semua penantang selesai.
   Batu mengalahkan gunting, gunting mengalahkan kertas, kertas mengalahkan batu.
   Pilihan pertama dirahasiakan sampai kedua pihak memilih. Seri diulang.

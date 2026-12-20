@@ -39,6 +39,7 @@ class Rules(BaseModel):
     shuffle: bool = False
     seats: list[int] = Field(default_factory=list, max_length=10)
     bomb: bool = True
+    waris: bool = False
     charity: bool = True
     no_two: bool = True
     seconds: int = Field(0, ge=0, le=180)
@@ -52,6 +53,7 @@ class Action(BaseModel):
         "room",
         "join",
         "play",
+        "inherit",
         "read",
         "hint",
         "local",
@@ -67,6 +69,7 @@ class Action(BaseModel):
     moves: list[tuple[int, int]] = Field(default_factory=list, max_length=5)
     version: int = -1
     sign: int | None = None
+    target: int | None = Field(None, ge=0, le=9, strict=True)
 
 
 def origin_ok(req):

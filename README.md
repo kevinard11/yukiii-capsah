@@ -52,11 +52,18 @@ Semua kursi berbagi satu sesi, sehingga pemain tetap perlu saling percaya.
 Untuk sesi terpisah, gunakan ruang setelah login. Pemilik dapat menekan Stop
 dan mengonfirmasi untuk mengakhiri permainan tanpa memasukkannya ke klasemen.
 
-Seret kartu atau pilih Susun dan sentuh dua posisi. Angka dan Simbol mengurutkan
+Seret kartu ke garis penanda di sela dua kartu. Di mode Susun, ketuk satu
+atau beberapa kartu, lalu seret salah satunya untuk memindahkan kelompok.
+Di ponsel, tekan Pindahkan lalu ketuk kartu yang akan berada sesudah kelompok,
+atau pilih Ke akhir. Urutan kelompok mengikuti posisi awal di tangan.
+Tekan Selesai untuk kembali bermain. Angka dan Simbol mengurutkan
 tampilan sementara. Tekan Kembali untuk memulihkan susunan pribadi. Petunjuk
 lain mengganti saran dan Matikan petunjuk mengembalikan pilihan sebelumnya.
 Buka Riwayat untuk melihat ringkasan kartu keluar dan pilih putaran untuk
 memeriksa langkah setiap pemain.
+
+Aktifkan WARIS saat mengatur meja agar pemain yang kehabisan kartu dan
+memenangkan putaran bisa menunjuk pembuka berikutnya. Lihat [aturan meja](GAME_RULES.md).
 
 ## Pengacakan di server
 
@@ -65,9 +72,9 @@ pemain sebelum mengacak sisanya dengan random.SystemRandom().shuffle dari
 Python yang menggunakan sumber acak sistem operasi. Pengaturan kursi acak
 hanya mengubah urutan giliran. Dek selalu diacak.
 
-Server menyisihkan sisa pembagian dari awal hasil acakan. Jika pembuka
-memerlukan angka 3 tetapi semua 3 ikut tersisih, server mengulang seluruh
-acakan. Kartu dibagikan bergiliran dan diurutkan per tangan setelah dibagi.
+Server menyisihkan kartu tertinggi sebanyak sisa pembagian, mulai dari Joker
+lalu 2♠, 2♥, 2♣, 2♦ dan seterusnya. Urutan acak menentukan pilihan saat
+nilainya sama. Kartu dibagikan bergiliran dan diurutkan per tangan setelah dibagi.
 Server memvalidasi giliran dan kepemilikan kartu. Pemain belum bisa memverifikasi
 pengacakan server secara independen.
 

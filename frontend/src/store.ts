@@ -15,6 +15,7 @@ type Game = {
   lobby: boolean;
   local?: boolean;
   bombOnly?: boolean;
+  waris?: number[];
   owner: boolean;
   stopped?: boolean;
   excluded?: number[];

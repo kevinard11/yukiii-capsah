@@ -175,3 +175,93 @@ def test_discard_and_hints():
     assert all(len(h) == 32 for h in g["hands"])
     assert {c for h in g["hands"] for c in h} == set(range(162)) - {0, 54}
     assert hint([0, 5, 9], None, RULES, 1) != hint([0, 5, 9], None, RULES, 0)
+
+
+@pytest.mark.parametrize("enabled", [False, True])
+def test_waris_waits_for_last_pass(enabled):
+    from app.engine.game import inherit
+
+    g = create(dict(RULES, waris=enabled), list("abcd"), 4)
+    g["hands"] = [[40], [1], [2], [3]]
+    play(g, 0, [(40, 40)])
+    play(g, 1, [])
+    play(g, 2, [])
+    assert not g.get("waris") and g["turn"] == 3
+    play(g, 3, [])
+    if not enabled:
+        assert g["turn"] == 1 and g["round"] == 2
+        return
+    assert g["waris"] == [1, 2, 3] and g["turn"] == 0 and g["round"] == 1
+    with pytest.raises(ValueError):
+        play(g, 0, [])
+    for p, target in [(1, 3), (0, 0), (0, 4), (0, None)]:
+        with pytest.raises(ValueError):
+            inherit(g, p, target)
+    inherit(g, 0, 3)
+    assert g["turn"] == 3 and g["round"] == 2 and g["finish"] == [0]
+    assert not g["top"] and not g["skip"] and not g["waris"]
+    assert g["history"][-1]["target"] == 3 and g["history"][-1]["round"] == 1
+    play(g, 3, [(3, 3)])
+
+
+def test_waris_overruled_and_game_over():
+    g = create(dict(RULES, waris=True), list("abcd"), 4)
+    g["hands"] = [[0], [4, 5], [2], [3]]
+    play(g, 0, [(0, 0)])
+    play(g, 1, [(4, 4)])
+    play(g, 2, [])
+    play(g, 3, [])
+    assert not g["waris"] and g["turn"] == 1
+    play(g, 1, [(5, 5)])
+    play(g, 2, [])
+    play(g, 3, [])
+    assert g["waris"] == [2, 3]
+    from app.engine.game import inherit
+
+    inherit(g, 1, 2)
+    play(g, 2, [(2, 2)])
+    assert g["done"] and not g["waris"]
+
+
+@pytest.mark.parametrize("humans", [0, 3])
+def test_waris_bot_or_timeout(humans):
+    from app.engine.game import auto_turn
+
+    g = create(dict(RULES, waris=True, left=True, seconds=15), list("abc"), humans)
+    g["hands"] = [[40], [1], [2]]
+    play(g, 0, [(40, 40)])
+    play(g, 2, [])
+    play(g, 1, [])
+    assert g["waris"] == [2, 1]
+    g.update(since=0, deadline=1)
+    assert auto_turn(g) and g["turn"] == 2 and g["round"] == 2
+
+
+def test_waris_waits_for_duel():
+    g = create(dict(RULES, decks=2, waris=True), list("abcd"), 4)
+    g["hands"] = [[0], [54], [8], [9]]
+    play(g, 0, [(0, 0)])
+    play(g, 1, [(54, 0)])
+    play(g, 2, [])
+    play(g, 3, [])
+    assert g["duel"] and not g.get("waris")
+    play(g, 0, [], 0)
+    play(g, 1, [], 1)
+    assert g["turn"] == 0 and g["waris"] == [2, 3] and not g["duel"]
+
+
+@pytest.mark.parametrize(
+    "players,decks,excluded,expected",
+    [
+        (4, 1, [], [52, 52]),
+        (8, 1, [], [52, 52, 51, 50, 49, 48]),
+        (8, 1, [52, 53, 51], [50, 49, 48]),
+        (10, 2, [], [52, 52, 52, 52, 51, 51, 50, 50]),
+        (3, 1, [], []),
+    ],
+)
+def test_highest_discards(players, decks, excluded, expected):
+    g = create(dict(RULES, decks=decks, excluded=excluded), list(range(players)), players)
+    assert [min(c % 54, 52) for c in g["discarded"]] == expected
+    all_cards = g["discarded"] + excluded + [card for hand in g["hands"] for card in hand]
+    assert sorted(all_cards) == list(range(decks * 54))
