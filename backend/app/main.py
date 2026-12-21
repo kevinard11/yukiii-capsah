@@ -34,6 +34,7 @@ class Rules(BaseModel):
     decks: int = Field(1, ge=1, le=3)
     excluded: list[int] = Field(default_factory=list, max_length=162)
     auto: bool = True
+    random_discard: bool = False
     left: bool = False
     first: int = -1
     shuffle: bool = False

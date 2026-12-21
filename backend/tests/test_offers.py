@@ -99,7 +99,7 @@ def test_cannot_vote_early_or_offer_foreign_card():
     with pytest.raises(ValueError):
         play(g, 1, [])
     with pytest.raises(ValueError):
-        offer_action(g, 2, "accept")
+        offer_action(g, 0, "accept")
     with pytest.raises(ValueError):
         offer_action(g, 1, "cancel_offer")
     assert g["offer"]["pending"] == [1, 2, 3]
@@ -171,10 +171,22 @@ def test_old_offer_skipped_seat_cannot_answer(choice):
     with pytest.raises(ValueError):
         offer_action(g, 1, choice)
     assert repair_offer(g) and g["turn"] == 3
-    assert [p for p in range(4) if view(g, p)["canVoteOffer"]] == [3]
+    assert [p for p in range(4) if view(g, p)["canVoteOffer"]] == [0, 3]
     offer_action(g, 3, "accept")
     assert [p for p in range(4) if view(g, p)["canVoteOffer"]] == [0]
     g["offer"]["pending"].append(1)
     offer_action(g, 0, "accept")
     assert repair_offer(g) and g["round"] == 2 and "offer" not in g
     assert not repair_offer(g)
+
+
+def test_parallel_offer_preserves_deadline_and_allows_immediate_rejection():
+    g = table()
+    g["rules"]["seconds"] = 30
+    play(g, 0, [(40, 40)], propose=True)
+    offer_action(g, 0, "offer", [(0, 0)])
+    deadline = g["deadline"]
+    offer_action(g, 3, "accept")
+    assert g["deadline"] == deadline and g["offer"]["pending"] == [1, 2]
+    offer_action(g, 2, "reject")
+    assert "offer" not in g and g["turn"] == 1 and not g["skip"]

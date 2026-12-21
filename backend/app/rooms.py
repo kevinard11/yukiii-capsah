@@ -12,6 +12,7 @@ from .engine import voting
 from .engine.cards import classify, require
 from .engine.game import (
     auto_turn,
+    can_vote_offer,
     create,
     hint,
     inherit,
@@ -261,6 +262,11 @@ def process(user, a):
                         state.get("local") and a.version == len(state["history"]),
                         "Giliran berubah.",
                     )
+                    if a.target is not None:
+                        require(
+                            can_vote_offer(state, a.target), "Pemilih tidak tersedia."
+                        )
+                        state["turn"] = a.target
                     state["opened_version"] = a.version
                     reveal = True
                     dirty = True
@@ -302,12 +308,24 @@ def process(user, a):
                     dirty = True
                 if a.action in TURN_ACTIONS:
                     require(not state.get("preparing"), "Masih dalam persiapan.")
-                    require(
-                        not state["done"]
-                        and a.version == len(state["history"])
-                        and state["turn"] == seat,
-                        "Giliran sudah berubah.",
-                    )
+                    version = len(state["history"])
+                    if a.action in ("accept", "reject") and not state.get("local"):
+                        # Kunci baris menyerialkan suara. Versi lama hanya sah untuk tawaran yang sama.
+                        offer = state.get("offer") or {}
+                        require(
+                            offer.get("openedAtVersion", version)
+                            <= a.version
+                            <= version
+                            and can_vote_offer(state, seat),
+                            "Suara sudah diberikan atau penawaran berakhir.",
+                        )
+                    else:
+                        require(
+                            not state["done"]
+                            and a.version == version
+                            and state["turn"] == seat,
+                            "Giliran sudah berubah.",
+                        )
                     if a.action in OFFER_ACTIONS:
                         offer_action(state, seat, a.action, a.moves)
                     elif state.get("offer"):

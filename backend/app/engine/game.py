@@ -23,7 +23,18 @@ def create(rules, names, humans):
     # peluang sama untuk dibuang. Urutan kartu yang dibagikan tetap acak.
     rng.shuffle(cards)
     discard = len(cards) % n
-    discarded = sorted(cards, key=lambda c: min(c % 54, 52), reverse=True)[:discard]
+    if rules.get("random_discard"):
+        # Ambil sisa dari dek acak. Ulangi hanya bila pembuka otomatis kehilangan semua 3.
+        if rules["first"] == -1:
+            require(
+                any(c % 54 < 4 for c in cards),
+                "Tidak ada kartu 3. Pilih pembuka manual.",
+            )
+            while not any(c % 54 < 4 for c in cards[discard:]):
+                rng.shuffle(cards)
+        discarded = cards[:discard]
+    else:
+        discarded = sorted(cards, key=lambda c: min(c % 54, 52), reverse=True)[:discard]
     removed = set(discarded)
     cards = [c for c in cards if c not in removed]
     order = list(range(n))
@@ -133,6 +144,7 @@ def advance(g, p, bomb=False):
     if bomb:
         close_round(g, p)
         return
+    # Seri masih sementara selama ada penantang yang belum lewat.
     for nxt in active:
         if nxt not in g["skip"] + g["leaders"]:
             g["turn"] = nxt
@@ -186,8 +198,7 @@ def can_vote_offer(g, p):
         offer
         and offer["card"]
         and not g["done"]
-        and g["turn"] == p
-        and offer["pending"][:1] == [p]
+        and p in offer["pending"]
         and p not in offer["accepted"]
         and p in offer_voters(g, offer["owner"])
     )
@@ -239,13 +250,13 @@ def repair_offer(g):
 
 def offer_action(g, p, action, moves=(), automatic=False):
     offer = g.get("offer")
-    require(offer and not g["done"] and g["turn"] == p, "Bukan giliran penawaran Anda.")
+    require(offer and not g["done"], "Penawaran sudah berakhir.")
     owner = offer["owner"]
     event = {"player": p, "round": g["round"], "moves": []}
     auto_open = g["rules"].get("offer_mode", "auto") == "auto"
     if offer["card"] is None:
         require(
-            p == owner and action in ("offer", "cancel_offer"),
+            p == owner == g["turn"] and action in ("offer", "cancel_offer"),
             "Pilih kartu atau batalkan.",
         )
         if action == "offer":
@@ -258,6 +269,7 @@ def offer_action(g, p, action, moves=(), automatic=False):
                 require(card in g["hands"][p], "Kartu bukan milik Anda.")
                 face = card % 54
             offer["card"] = [card, face]
+            offer["openedAtVersion"] = len(g["history"]) + 1
             g["turn"] = offer["pending"][0]
             event.update(label="Menawarkan kartu", offered=offer["card"])
         else:
@@ -277,7 +289,7 @@ def offer_action(g, p, action, moves=(), automatic=False):
         else:
             event["label"] = "Menyetujui tawaran"
             offer["accepted"].append(p)
-            offer["pending"].pop(0)
+            offer["pending"].remove(p)
             if not offer["pending"]:
                 if automatic:
                     event["label"] += " (otomatis)"
@@ -287,7 +299,9 @@ def offer_action(g, p, action, moves=(), automatic=False):
     if automatic:
         event["label"] += " (otomatis)"
     g["history"].append(event)
-    clock(g)
+    # Pemilih daring berbagi satu batas waktu meski suara masuk bersamaan.
+    if action != "accept" or g.get("local"):
+        clock(g)
 
 
 def auto_offer(g, p):
@@ -309,6 +323,7 @@ def auto_offer(g, p):
 def play(g, p, moves, sign=None, propose=False):
     require(not g["done"] and g["turn"] == p, "Tunggu giliran Anda.")
     require(not g.get("offer"), "Selesaikan penawaran terlebih dahulu.")
+    require(sign is None or g["duel"], "Tunggu semua penantang selesai sebelum suit.")
     require(not g.get("waris"), "Tentukan pembuka putaran berikutnya.")
     event = {"player": p, "round": g["round"], "moves": moves}
     hand = g["hands"][p]
@@ -418,6 +433,19 @@ def play(g, p, moves, sign=None, propose=False):
                 ]
         g["leaders"] = g["leaders"] + [p] if top and key == top["key"] else [p]
         g["top"] = event
+        # Tandai semua lawan sebelum menentukan giliran dan peserta penawaran.
+        # Pemimpin yang seri tetap berhak ikut suit.
+        if not bomb and len(moves) > 1:
+            short = [
+                seat
+                for seat in cycle(g, p)
+                if seat not in g["leaders"]
+                and seat not in g["skip"]
+                and len(g["hands"][seat]) < len(moves)
+            ]
+            if short:
+                g["skip"].extend(short)
+                event["autoSkipped"] = short
         if not g["done"]:
             if bomb and not g["reactions"]:
                 resolve_bomb(g)
@@ -552,6 +580,21 @@ def auto_turn(g):
 def view(g, p, reveal=False):
     hand = g["hands"][p] if not g.get("local") or (reveal and not g["done"]) else []
     groups = g.get("groups", {}).get(str(p), {})
+    # Pada perangkat bersama, tunggu pemilik tangan membuka kartunya.
+    acting = p == g["turn"] and bool(hand) and not g["done"]
+    reacting = bool(g.get("reactions"))
+    bomb_hint = []
+    if (
+        acting
+        and not reacting
+        and g["rules"]["bomb"]
+        and g["top"]
+        and g["top"]["key"][:2] == [1, 12]
+        and not (g["duel"] or g.get("offer") or g.get("waris") or g.get("ballot"))
+    ):
+        bomb_hint = hint(hand, g["top"], g["rules"], bomb_only=True)
+    # Pertahankan versi transaksi sekalipun langkah privat tidak tampil di riwayat.
+    history = [e for e in g["history"] if e["label"] != "Lewati BOM"]
     return {
         **{
             k: v
@@ -576,9 +619,11 @@ def view(g, p, reveal=False):
         "skippable": [i for i in range(len(g["names"])) if can_skip(g, i)],
         "canVoteOffer": can_vote_offer(g, p),
         "offerMode": g["rules"].get("offer_mode", "auto"),
-        "bombOnly": bool(g.get("reactions")),
+        "turn": -1 if reacting and not g.get("local") and p != g["turn"] else g["turn"],
+        "bombOnly": reacting and acting,
+        "bombHint": bomb_hint,
         "me": p,
         "counts": list(map(len, g["hands"])),
         "version": len(g["history"]),
-        "history": g["history"],
+        "history": history,
     }

@@ -7,7 +7,10 @@ Editor menonaktifkan kartu fisik per dek. Pada mode otomatis, server mengacak
 dan membuang kartu tertinggi sebanyak sisa pembagian setelah pilihan manual.
 Kedua Joker setara dan dibuang lebih dulu, disusul 2♠, 2♥, 2♣, 2♦,
 A♠ dan seterusnya. Jika nilainya sama, server memilih secara acak. Contoh 162 kartu untuk 5 pemain menghasilkan
-32 kartu per orang dan 2 kartu disisihkan. Pada mode manual, jumlah kartu
+32 kartu per orang dan 2 kartu disisihkan. Pilih **Edit dek → Buang sisa otomatis
+→ Buang kartu acak** untuk mengambil sisa dari hasil acakan tanpa mengutamakan
+nilai kartu. Kartu yang dikeluarkan manual tetap tidak ikut diacak.
+Pada mode manual, jumlah kartu
 harus habis dibagi. Posisi mengikuti urutan kursi pilihan atau acakan server.
 
 Pilih pembuka manual atau pemegang 3 tertinggi. Jika ada beberapa 3 tertinggi
@@ -51,7 +54,9 @@ berlaku. Pilih satu kartu tersisa dan tekan **Kirim tawaran**, atau pilih
 untuk bermain langsung tanpa menawarkan kartu.
 
 Hanya lawan yang masih memegang kartu dan belum lewat pada putaran ini
-yang memberikan suara sesuai arah meja. Semua pemilih harus setuju agar penawar menang
+yang memberikan suara. Di ruang daring, semua pemilih dapat langsung memilih
+Setuju atau Tolak dalam batas waktu yang sama. Pada satu perangkat, pilih nama
+pemilih sebelum membuka kartu. Semua pemilih harus setuju agar penawar menang
 putaran. Satu penolakan membatalkan seluruh suara dan mengembalikan giliran
 ke pemain yang semestinya membalas. Kartu tawaran tetap di tangan.
 Riwayat mencatat suara dan kartu tawaran. Hanya kartu yang benar-benar
@@ -80,9 +85,14 @@ semua kesempatan menimpa BOM selesai dan minimal dua pemain masih aktif.
 
 ## Kasus khusus
 
+- Saat pair, triple, atau kombinasi lima kartu dimainkan, lawan dengan kartu
+  lebih sedikit otomatis lewat dan tidak ikut memilih penawaran. Jumlah kartu
+  yang sama tetap mendapat giliran. Riwayat mencatat siapa yang otomatis lewat.
 - Lewat berlaku sampai putaran berikutnya. Pemenang membuka kembali. Bila ia
   kehabisan kartu dan WARIS mati, kursi aktif berikutnya membuka sesuai arah permainan.
 - Nilai identik tertinggi masuk suit setelah semua penantang selesai.
+  Jika lawan menaikkan nilai, seri sebelumnya batal. Hanya pemain yang sedang
+  memilih melihat tombol suit.
   Batu mengalahkan gunting, gunting mengalahkan kertas, kertas mengalahkan batu.
   Pilihan pertama dirahasiakan sampai kedua pihak memilih. Seri diulang.
   Lebih dari dua peserta diselesaikan satu lawan satu secara berurutan.
@@ -92,7 +102,9 @@ semua kesempatan menimpa BOM selesai dan minimal dua pemain masih aktif.
 - BOM membalas single 2 dengan empat simbol berbeda dari angka yang sama
   atau 10–J–Q–K–A satu simbol. Joker boleh melengkapi kombinasi.
   Pemain yang sudah lewat dan memiliki BOM mendapat kesempatan khusus sesuai
-  arah meja. Bila menolak, status lewat tetap berlaku.
+  arah meja. Bila menolak, status lewat tetap berlaku. Pilihan BOM hanya terlihat
+  saat giliran sendiri. Melewatkan kesempatan BOM tidak tampil di riwayat.
+  Pada perangkat bersama, buka tangan terlebih dahulu untuk melihat pilihan.
 - Pemain aktif yang punya BOM lebih kuat boleh menimpa sesuai arah main,
   termasuk setelah lewat. Empat simbol dibandingkan berdasarkan angka.
   Royal flush mengalahkan empat simbol dan dibandingkan berdasarkan simbol.
