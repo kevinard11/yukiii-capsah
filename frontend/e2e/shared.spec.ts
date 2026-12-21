@@ -9,6 +9,7 @@ test("Bergantian, petunjuk, susunan privat dan riwayat", async ({ page }) => {
   await inputs.nth(0).fill("Aria");
   await inputs.nth(1).fill("Budi");
   await page.getByText("Mulai bergantian").click();
+  await page.getByRole("button", { name: "Siap", exact: true }).click();
   const hand = page.locator(".hand button");
   const open = page.getByRole("button", { name: "Buka", exact: true });
   await expect(open).toBeVisible();
@@ -70,6 +71,7 @@ test("WARIS berpindah ke pemain pilihan dengan tangan tertutup", async ({
   for (const [i, name] of ["Ari", "Beni", "Citra"].entries())
     await names.nth(i).fill(name);
   await page.getByText("Mulai bergantian").click();
+  await page.getByRole("button", { name: "Siap", exact: true }).click();
   const open = page.getByRole("button", { name: "Buka", exact: true });
   await open.click();
   await page.locator(".hand button").click();
@@ -97,6 +99,7 @@ test("Seret beberapa kartu dan sisipkan di celah tanpa menukar", async ({
   await page.goto(process.env.BASE || "http://localhost:5186");
   await page.locator("#first").selectOption({ index: 1 });
   await page.getByText("Main dengan bot").click();
+  await page.getByRole("button", { name: "Siap", exact: true }).click();
   const hand = page.locator(".hand button");
   await expect(hand).toHaveCount(13);
   const labels = () =>
@@ -124,3 +127,90 @@ test("Seret beberapa kartu dan sisipkan di celah tanpa menukar", async ({
     .poll(labels)
     .toEqual([expected[0], ...expected.slice(3), expected[1], expected[2]]);
 });
+
+test("Seret ke tepi kosong di kedua ujung tangan", async ({ page }) => {
+  await page.goto(process.env.BASE || "http://localhost:5186");
+  await page.locator("#first").selectOption({ index: 1 });
+  await page.getByText("Main dengan bot").click();
+  await page.getByRole("button", { name: "Siap", exact: true }).click();
+  const hand = page.locator(".hand");
+  const cards = hand.locator("button");
+  await expect(cards).toHaveCount(13);
+  const order = () =>
+    cards.evaluateAll((buttons) =>
+      buttons.map((b) => b.getAttribute("aria-label")),
+    );
+  const original = await order();
+  await cards.nth(6).dragTo(hand, { targetPosition: { x: 5, y: 42 } });
+  const first = [original[6], ...original.slice(0, 6), ...original.slice(7)];
+  await expect.poll(order).toEqual(first);
+  await page.getByText("Susun", { exact: true }).click();
+  await cards.nth(2).click();
+  await cards.nth(0).click();
+  const width = await hand.evaluate((el) => el.clientWidth);
+  await cards.nth(0).dragTo(hand, { targetPosition: { x: width - 5, y: 42 } });
+  await expect
+    .poll(order)
+    .toEqual([first[1], ...first.slice(3), first[0], first[2]]);
+  await cards.nth(11).click();
+  await cards.nth(12).click();
+  await page.getByRole("button", { name: /Ke awal/ }).click();
+  await expect
+    .poll(order)
+    .toEqual([first[0], first[2], first[1], ...first.slice(3)]);
+});
+
+for (const mode of ["auto", "show", "reject"]) {
+  test("Penawaran bergantian · " + mode, async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(process.env.BASE || "http://localhost:5186");
+    await page.locator(".tabs").first().getByText("3", { exact: true }).click();
+    await page.locator("#first").selectOption({ index: 1 });
+    await page
+      .locator("#offer-mode")
+      .selectOption(mode === "show" ? "show" : "auto");
+    await page.getByText(/Main bergantian/).click();
+    const inputs = page.locator(".modal input");
+    for (const [i, name] of ["Ari", "Beni", "Citra"].entries())
+      await inputs.nth(i).fill(name);
+    await page.getByText("Mulai bergantian").click();
+    await page.getByRole("button", { name: "Siap", exact: true }).click();
+    const hand = page.locator(".hand button");
+    const button = (name: string) =>
+      page.getByRole("button", { name, exact: true });
+    await button("Buka").click();
+    await hand.nth(5).click();
+    await button("Main & tawarkan").click();
+    await expect(hand).toHaveCount(17);
+    await hand.first().click();
+    await button("Kirim tawaran").click();
+    for (const name of ["Beni", "Citra"]) {
+      await expect(page.locator(".handoff")).toContainText(name);
+      await expect(hand).toHaveCount(0);
+      await button("Buka").click();
+      await expect(page.locator(".offer-panel")).toContainText(
+        "Ari menawarkan kartu",
+      );
+      await expect(page.locator(".offer-card .card")).toHaveCount(1);
+      await expect(button("Lewat")).toHaveCount(0);
+      await button(
+        name === "Citra" && mode === "reject" ? "Tolak" : "Setuju",
+      ).click();
+    }
+    await expect(page.locator(".handoff")).toContainText(
+      mode === "show" ? "Ari" : "Beni",
+    );
+    await expect(page.locator(".play .row strong").first()).toContainText(
+      mode === "reject" ? "PUTARAN 1" : "PUTARAN 2",
+    );
+    await expect(page.locator(".pile")).toHaveCount(mode === "show" ? 0 : 1);
+    await page.getByText("Riwayat").click();
+    await expect(page.locator(".summary span")).toHaveCount(
+      mode === "auto" ? 2 : 1,
+    );
+    await page.getByText("Putaran 1", { exact: true }).click();
+    await expect(page.locator(".modal ol")).toContainText(
+      mode === "reject" ? "Menolak tawaran" : "Ari menang putaran",
+    );
+  });
+}

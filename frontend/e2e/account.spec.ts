@@ -35,11 +35,20 @@ test("Dua sesi KevInside bergabung dan menyaksikan giliran yang sama", async ({
   const code = await a.locator(".waiting h2").last().innerText();
   await b.getByPlaceholder("Kode ruang").fill(code);
   await b.getByText("Gabung").click();
+  await a.getByRole("button", { name: "Siap", exact: true }).click();
+  await b.getByRole("button", { name: "Siap", exact: true }).click();
   await expect(a.locator(".hand button")).toHaveCount(27);
   await expect(b.locator(".hand button")).toHaveCount(27);
+  const pending = b.locator(".hand button").first();
+  const label = await pending.getAttribute("aria-label");
+  await pending.click();
   await a.getByText("Petunjuk").click();
   await a.getByText("Mainkan").click();
   await expect(b.locator(".turn")).toHaveText("Giliran Anda");
+  await expect(b.locator(".hand [aria-pressed=true]")).toHaveAttribute(
+    "aria-label",
+    label!,
+  );
   await expect(
     b.getByRole("button", { name: "Stop", exact: true }),
   ).toHaveCount(0);

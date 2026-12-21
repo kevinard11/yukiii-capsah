@@ -55,12 +55,18 @@ dan mengonfirmasi untuk mengakhiri permainan tanpa memasukkannya ke klasemen.
 Seret kartu ke garis penanda di sela dua kartu. Di mode Susun, ketuk satu
 atau beberapa kartu, lalu seret salah satunya untuk memindahkan kelompok.
 Di ponsel, tekan Pindahkan lalu ketuk kartu yang akan berada sesudah kelompok,
-atau pilih Ke akhir. Urutan kelompok mengikuti posisi awal di tangan.
+atau pilih Ke awal atau Ke akhir. Kedua tepi kosong di sisi tangan juga
+menerima kartu yang diseret langsung. Urutan kelompok mengikuti posisi awal di tangan.
 Tekan Selesai untuk kembali bermain. Angka dan Simbol mengurutkan
 tampilan sementara. Tekan Kembali untuk memulihkan susunan pribadi. Petunjuk
 lain mengganti saran dan Matikan petunjuk mengembalikan pilihan sebelumnya.
 Buka Riwayat untuk melihat ringkasan kartu keluar dan pilih putaran untuk
 memeriksa langkah setiap pemain.
+
+Untuk menawarkan kartu, pilih **Main & tawarkan** lalu pilih satu kartu
+dan tekan **Kirim tawaran**. Jika semua pemain yang masih berhak setuju,
+penawar menang putaran. Pilih **Buka otomatis** atau **Tunjukkan saja**
+saat menyiapkan meja.
 
 Aktifkan WARIS saat mengatur meja agar pemain yang kehabisan kartu dan
 memenangkan putaran bisa menunjuk pembuka berikutnya. Lihat [aturan meja](GAME_RULES.md).

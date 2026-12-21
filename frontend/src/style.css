@@ -775,3 +775,19 @@ aside {
   min-width: min(130px, 100%);
   border-color: var(--gold);
 }
+
+.offer-panel {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  max-width: 670px;
+  margin: 12px auto;
+  padding: 14px 18px;
+  border: 1px solid #f3cc8377;
+  background: #163f34;
+  border-radius: 16px;
+  overflow-wrap: anywhere;
+}
+.offer-panel strong { color: var(--gold); }
+.offer-panel p { margin: 4px 0; font-size: 14px; }
+.offer-card { --cw: 64px; flex-shrink: 0; }

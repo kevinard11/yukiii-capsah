@@ -46,6 +46,15 @@ const signs = ["Batu", "Gunting", "Kertas"];
     <ol>
       <li v-for="(e, i) in steps" :key="i">
         <strong>{{ names[e.player] }}</strong> · {{ e.label }}
+        <span v-if="e.skipped">
+          · Lewat: {{ e.skipped.map((p) => names[p]).join(", ") }}</span
+        >
+        <div v-if="e.offered" class="summary">
+          <span :class="{ red: e.offered[1] % 2 === 0 }"
+            >{{ isJoker(e.offered[0]) && !isJoker(e.offered[1]) ? "★" : ""
+            }}{{ label(e.offered[1]) }}</span
+          >
+        </div>
         <span v-if="e.signs">
           {{ e.signs.map((s) => signs[s]).join(" vs ") }} ·
           {{
