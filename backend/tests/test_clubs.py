@@ -1,5 +1,7 @@
 import os
 import secrets
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
 
 import pytest
 
@@ -60,7 +62,7 @@ def test_club_permissions_scoring_and_deletion():
             moves=[(card, card)] if version in (0, 4, 7) else [],
         )
     assert result["done"]
-    assert not any(row["name"]=="A" for row in act(a,"list")["ranking"])
+    assert not any(row["name"] == "A" for row in act(a, "list")["ranking"])
     for _ in range(2):
         act(a, "read", code=code)
         scores = {m["name"]: m["score"] for m in act(b, "list")["clubs"][0]["members"]}
@@ -69,6 +71,46 @@ def test_club_permissions_scoring_and_deletion():
         act(b, "club_delete", club=club)
     act(a, "club_delete", club=club)
     assert not act(b, "list")["clubs"]
+
+
+def test_open_rooms_for_approved_members_only():
+    owner, host, member, pending, outsider = players()
+    club = act(owner, "club_create", title="Klub")["clubs"][0]["code"]
+    for user in (host, member, pending):
+        act(user, "club_request", club=club)
+        if user != pending:
+            ticket = act(owner, "club_list")["clubs"][0]["requests"][0]["ticket"]
+            act(owner, "club_approve", club=club, ticket=ticket)
+
+    def rooms(user):
+        return act(user, "club_list")["clubs"][0]["rooms"]
+
+    code = act(host, "room", club=club, rules={"players": 2})["code"]
+    other = act(owner, "room", club=club)["code"]
+    act(host, "room")
+    assert {r["code"] for r in rooms(member)} == {code, other}
+    assert not rooms(pending) and not act(outsider, "club_list")["clubs"]
+    with pytest.raises(ValueError):
+        act(pending, "join", code=code)
+    assert next(r for r in rooms(host) if r["code"] == code)["seated"]
+    info = next(r for r in rooms(member) if r["code"] == code)
+    assert info["host"] == host[1] and info["occupied"] == 1 and info["capacity"] == 2
+    # Dua anggota melihat kursi kosong yang sama sebelum salah satunya masuk.
+    start = Barrier(2)
+
+    def try_join(user):
+        start.wait(timeout=5)
+        try:
+            return bool(act(user, "join", code=code)["preparing"])
+        except ValueError as exc:
+            assert "penuh" in str(exc)
+            return False
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        assert sorted(pool.map(try_join, [member, owner])) == [False, True]
+    assert len(act(host, "read", code=code)["names"]) == 2
+    act(owner, "stop", code=other)
+    assert not rooms(member)
 
 
 def test_kick_anonymous_unanimous_and_one_per_opponent():

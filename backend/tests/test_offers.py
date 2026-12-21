@@ -2,7 +2,7 @@
 
 import pytest
 
-from app.engine.game import auto_turn, create, offer_action, play, view
+from app.engine.game import auto_turn, create, offer_action, play, repair_offer, view
 
 
 def table(mode="auto"):
@@ -55,12 +55,36 @@ def test_rejection_restores_original_turn():
     assert g["offer"]["pending"] == [3, 0]
     offer_action(g, 2, "offer", [(6, 6)])
     offer_action(g, 3, "accept")
+    assert g["offer"]["pending"] == [0] and g["round"] == 1
     with pytest.raises(ValueError):
         offer_action(g, 3, "accept")
     offer_action(g, 0, "reject")
     assert g["turn"] == 3 and g["skip"] == [1] and g["round"] == 1
     assert g["hands"][2] == [6] and g["top"]["player"] == 2
     play(g, 3, [(12, 12)])
+
+
+@pytest.mark.parametrize("mode", ["auto", "show"])
+@pytest.mark.parametrize("last", ["reject", "accept"])
+def test_skipped_players_cannot_vote(mode, last):
+    g = table(mode)
+    play(g, 0, [(0, 0)])
+    play(g, 1, [])
+    play(g, 2, [])
+    play(g, 3, [(12, 12)], propose=True)
+    offer_action(g, 3, "offer", [(9, 9)])
+    assert g["offer"]["pending"] == [0]
+    for skipped in (1, 2):
+        for choice in ("accept", "reject"):
+            with pytest.raises(ValueError):
+                offer_action(g, skipped, choice)
+    offer_action(g, 0, last)
+    assert "offer" not in g
+    if last == "reject":
+        assert g["round"] == 1 and g["turn"] == 0 and g["skip"] == [1, 2]
+        assert g["hands"][3] == [9]
+    else:
+        assert g["round"] == 2 and not g["skip"]
 
 
 def test_cannot_vote_early_or_offer_foreign_card():
@@ -132,3 +156,25 @@ def test_bomb_has_priority_and_bot_votes():
         g["since"] = 0
         assert auto_turn(g)
     assert g["round"] == 2
+
+
+@pytest.mark.parametrize("choice", ["accept", "reject"])
+def test_old_offer_skipped_seat_cannot_answer(choice):
+    g = table()
+    play(g, 0, [(0, 0)])
+    play(g, 1, [])
+    play(g, 2, [(8, 8)], propose=True)
+    offer_action(g, 2, "offer", [(6, 6)])
+    g["offer"]["pending"] = [1, 3, 0]
+    g["turn"] = 1
+    assert not view(g, 1)["canVoteOffer"]
+    with pytest.raises(ValueError):
+        offer_action(g, 1, choice)
+    assert repair_offer(g) and g["turn"] == 3
+    assert [p for p in range(4) if view(g, p)["canVoteOffer"]] == [3]
+    offer_action(g, 3, "accept")
+    assert [p for p in range(4) if view(g, p)["canVoteOffer"]] == [0]
+    g["offer"]["pending"].append(1)
+    offer_action(g, 0, "accept")
+    assert repair_offer(g) and g["round"] == 2 and "offer" not in g
+    assert not repair_offer(g)

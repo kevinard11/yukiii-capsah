@@ -165,15 +165,76 @@ def resolve_bomb(g):
     advance(g, winner, True)
 
 
+def offer_voters(g, owner):
+    # Pemain yang sudah lewat hanya boleh bereaksi terhadap BOM, bukan penawaran.
+    return [s for s in cycle(g, owner) if s != owner and s not in g["skip"]]
+
+
 def start_offer(g, p):
-    # Penawaran hanya berlaku saat masih ada lawan yang dapat membalas.
     # Reaksi BOM tetap diproses lebih dahulu, tanpa membuka kartu pemilik BOM.
     if g["done"] or g.get("reactions") or not g["top"] or g["leaders"] != [p]:
         return
-    voters = [s for s in cycle(g, p) if s != p and s not in g["skip"]]
+    voters = offer_voters(g, p)
     if voters:
         g["offer"] = {"owner": p, "pending": voters, "accepted": [], "card": None}
         g["turn"] = p
+
+
+def can_vote_offer(g, p):
+    offer = g.get("offer")
+    return bool(
+        offer
+        and offer["card"]
+        and not g["done"]
+        and g["turn"] == p
+        and offer["pending"][:1] == [p]
+        and p not in offer["accepted"]
+        and p in offer_voters(g, offer["owner"])
+    )
+
+
+def finish_offer(g, offer, event):
+    owner = offer["owner"]
+    event["label"] += f" · {g['names'][owner]} menang putaran"
+    event["skipped"] = offer["accepted"]
+    del g["offer"]
+    reset(g, owner)
+    g["history"].append(event)
+    if g["rules"].get("offer_mode", "auto") == "auto":
+        play(g, owner, [offer["card"]])
+    else:
+        clock(g)
+
+
+def repair_offer(g):
+    # Meja versi sebelumnya bisa masih menunggu suara dari kursi yang sudah lewat.
+    offer = g.get("offer")
+    if not offer or g["done"]:
+        return False
+    owner = offer["owner"]
+    voters = offer_voters(g, owner)
+    accepted = [s for s in offer["accepted"] if s in voters]
+    pending = [s for s in voters if s not in accepted]
+    if pending == offer["pending"] and accepted == offer["accepted"]:
+        return False
+    offer.update(accepted=accepted, pending=pending)
+    event = {
+        "player": owner,
+        "round": g["round"],
+        "moves": [],
+        "label": "Pemilih penawaran diperbarui",
+    }
+    if not pending and accepted and offer["card"]:
+        finish_offer(g, offer, event)
+        return True
+    if not pending:
+        del g["offer"]
+        advance(g, owner)
+    else:
+        g["turn"] = pending[0] if offer["card"] else owner
+    g["history"].append(event)
+    clock(g)
+    return True
 
 
 def offer_action(g, p, action, moves=(), automatic=False):
@@ -205,7 +266,7 @@ def offer_action(g, p, action, moves=(), automatic=False):
             advance(g, owner)
     else:
         require(
-            action in ("accept", "reject") and p == offer["pending"][0],
+            action in ("accept", "reject") and can_vote_offer(g, p),
             "Tentukan pilihan setuju atau tolak.",
         )
         if action == "reject":
@@ -215,22 +276,18 @@ def offer_action(g, p, action, moves=(), automatic=False):
             advance(g, owner)
         else:
             event["label"] = "Menyetujui tawaran"
-            offer["accepted"].append(offer["pending"].pop(0))
-            if offer["pending"]:
-                g["turn"] = offer["pending"][0]
-            else:
-                event["label"] += f" · {g['names'][owner]} menang putaran"
-                event["skipped"] = offer["accepted"]
-                del g["offer"]
-                reset(g, owner)
+            offer["accepted"].append(p)
+            offer["pending"].pop(0)
+            if not offer["pending"]:
+                if automatic:
+                    event["label"] += " (otomatis)"
+                finish_offer(g, offer, event)
+                return
+            g["turn"] = offer["pending"][0]
     if automatic:
         event["label"] += " (otomatis)"
     g["history"].append(event)
-    if action == "accept" and not offer["pending"] and auto_open:
-        # Gunakan jalur bermain biasa agar BOM, WARIS, riwayat dan hasil tetap konsisten.
-        play(g, owner, [offer["card"]])
-    else:
-        clock(g)
+    clock(g)
 
 
 def auto_offer(g, p):
@@ -517,6 +574,7 @@ def view(g, p, reveal=False):
         "hand": hand,
         "groups": {str(c): groups[str(c)] for c in hand if str(c) in groups},
         "skippable": [i for i in range(len(g["names"])) if can_skip(g, i)],
+        "canVoteOffer": can_vote_offer(g, p),
         "offerMode": g["rules"].get("offer_mode", "auto"),
         "bombOnly": bool(g.get("reactions")),
         "me": p,

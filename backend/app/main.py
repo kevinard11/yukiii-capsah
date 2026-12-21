@@ -65,6 +65,7 @@ class Action(BaseModel):
         "local",
         "open",
         "stop",
+        "club_list",
         "club_create",
         "club_request",
         "club_delete",

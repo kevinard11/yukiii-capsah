@@ -25,6 +25,13 @@ type Club = {
   joined: boolean;
   owner: boolean;
   members: { name: string; score: number }[];
+  rooms: {
+    code: string;
+    host: string;
+    occupied: number;
+    capacity: number;
+    seated: boolean;
+  }[];
   requests: { name: string; ticket: string }[];
 };
 type Game = {
@@ -39,6 +46,7 @@ type Game = {
   local?: boolean;
   bombOnly?: boolean;
   waris?: number[];
+  canVoteOffer: boolean;
   offerMode: "auto" | "show";
   offer?: {
     owner: number;
@@ -214,6 +222,30 @@ export const useTable = defineStore("table", () => {
       busy.value = false;
     }
   }
+  // Pembaruan lobi tidak mengunci tombol atau menimpa respons aksi yang lebih baru.
+  let refreshing = false;
+  async function refreshClubs() {
+    const current = profile.value?.clubs;
+    if (!current || refreshing || busy.value || game.value || document.hidden)
+      return;
+    refreshing = true;
+    try {
+      const res = await fetch("/api/capsah-banting", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "club_list" }),
+      });
+      if (!res.ok) return false;
+      const data = await res.json();
+      if (!busy.value && !game.value && profile.value?.clubs === current)
+        profile.value.clubs = data.clubs;
+      return true;
+    } catch {
+      return false;
+    } finally {
+      refreshing = false;
+    }
+  }
   function home() {
     clearTimeout(retry);
     const socket = ws;
@@ -232,6 +264,7 @@ export const useTable = defineStore("table", () => {
     error,
     selected,
     send,
+    refreshClubs,
     home,
     hintIndex,
     cancelHint,

@@ -50,8 +50,8 @@ berlaku. Pilih satu kartu tersisa dan tekan **Kirim tawaran**, atau pilih
 **Tanpa tawaran** untuk melanjutkan giliran biasa. Gunakan **Mainkan**
 untuk bermain langsung tanpa menawarkan kartu.
 
-Hanya pemain lain yang masih memegang kartu dan belum lewat yang memberikan
-suara, bergiliran sesuai arah meja. Semua harus setuju agar penawar menang
+Hanya lawan yang masih memegang kartu dan belum lewat pada putaran ini
+yang memberikan suara sesuai arah meja. Semua pemilih harus setuju agar penawar menang
 putaran. Satu penolakan membatalkan seluruh suara dan mengembalikan giliran
 ke pemain yang semestinya membalas. Kartu tawaran tetap di tangan.
 Riwayat mencatat suara dan kartu tawaran. Hanya kartu yang benar-benar
@@ -146,8 +146,10 @@ aktif berikutnya berdasarkan indeks kursi. Kepemilikan grup tetap.
 2. Bagikan kode grup kepada calon anggota. Mereka memilih Minta masuk.
    Pemilik menekan Perbarui daftar lalu Terima atau Tolak. Anggota baru
    memperoleh 0 poin, termasuk saat pertandingan lain sedang berlangsung.
-3. Pada Ruang baru, pilih grup sebelum menekan Buat ruang. Bagikan kode
-   ruang kepada anggota. Kode ruang saja tidak memberi akses kepada nonanggota.
+3. Setiap anggota dapat menekan Buat ruang di grupnya. Anggota lain membuka
+   Grup saya dan memilih Gabung di meja yang masih memiliki kursi kosong.
+   Daftar diperbarui setiap lima detik saat panel terbuka. Kode ruang tetap
+   bisa digunakan dan tidak memberi akses kepada nonanggota.
 4. Poin ditambahkan satu kali saat selesai. Juara pertama +4, kedua +2,
    juara lainnya 0, pecundang −1. Pada BOM, hanya korban terakhir mendapat
    −1 dan korban lainnya 0. Pemain yang dikeluarkan mendapat −1. Pertandingan
