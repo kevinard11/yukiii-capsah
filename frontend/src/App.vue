@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import ClubPanel from "./ClubPanel.vue";
+import SeatChat from "./SeatChat.vue";
+import TableChat from "./TableChat.vue";
 import DiscardedCards from "./DiscardedCards.vue";
 import { computed, ref, watch, reactive, onMounted, onUnmounted } from "vue";
 import { storeToRefs } from "pinia";
@@ -10,6 +13,48 @@ import { isJoker, suits, ranks, label } from "./cards";
 const store = useTable();
 const { game: g, profile, busy, error, selected } = storeToRefs(store);
 const { send, home } = store;
+const club = ref("");
+const hidden = ref(false);
+watch(
+  () => g.value?.code,
+  () => {
+    hidden.value = false;
+    club.value = "";
+  },
+);
+watch(
+  () => g.value?.vote?.until,
+  () => {
+    panel.value = "";
+  },
+);
+watch(
+  () => g.value?.removed,
+  (removed) => {
+    if (removed) panel.value = "";
+  },
+);
+const opponent = ref<number>();
+watch(
+  () => [g.value?.me, g.value?.code, g.value?.done] as const,
+  (next, prev) => {
+    if (next.some((v, i) => v !== prev[i])) opponent.value = undefined;
+  },
+);
+const fullscreen = ref(false);
+function syncScreen() {
+  fullscreen.value = !!document.fullscreenElement;
+}
+onMounted(() => document.addEventListener("fullscreenchange", syncScreen));
+onUnmounted(() => document.removeEventListener("fullscreenchange", syncScreen));
+async function toggleScreen() {
+  try {
+    if (document.fullscreenElement) await document.exitFullscreen();
+    else await document.documentElement.requestFullscreen();
+  } catch {
+    error.value = "Layar penuh tidak tersedia di browser ini.";
+  }
+}
 const seats = ref<number[]>([]);
 function swap(i: number) {
   const order = seats.value;
@@ -23,6 +68,7 @@ const rules = reactive({
   shuffle: false,
   bomb: true,
   waris: false,
+  offer_mode: "auto",
   no_two: true,
   seconds: 0,
   level: "medium",
@@ -34,6 +80,11 @@ const excluded = ref<number[]>([]),
   joker = ref(-1),
   face = ref(0),
   now = ref(Date.now());
+const seen = ref(0);
+const latestMessage = computed(() => g.value?.chat?.at(-1));
+watch([panel, latestMessage], ([open, last]) => {
+  if (open === "Obrolan" || !last) seen.value = last?.time ?? 0;
+});
 const signs = ["Batu", "Gunting", "Kertas"];
 const manualDiscards = computed(() =>
   excluded.value.filter((c) => c < 54 * rules.decks),
@@ -53,7 +104,11 @@ const valid = computed(
     rules.first < rules.players,
 );
 const myTurn = computed(
-  () => g.value?.me === g.value?.turn && !g.value?.done && !busy.value,
+  () =>
+    g.value?.me === g.value?.turn &&
+    !g.value?.done &&
+    !g.value?.preparing &&
+    !busy.value,
 );
 const localNames = ref(Array.from({ length: 10 }, () => ""));
 const names = computed(() =>
@@ -105,13 +160,24 @@ function position(p: number) {
     y = Math.cos(angle) * 41;
   return {
     left: 50 + x + "%",
-    top: 50 + y + "%",
+    top: `max(min(46px, 17cqh), ${50 + y}%)`,
+    "--offset": -x + "cqw",
     "--dx": x + "cqw",
     "--dy": y + "cqh",
   };
 }
 function place(p: number) {
   const game = g.value!;
+  const victims = game.bombVictims ?? [];
+  if (victims.includes(p))
+    return (
+      "#" +
+      (game.names.length - victims.length + victims.indexOf(p) + 1) +
+      " · " +
+      game.results[p]
+    );
+  if (game.done && victims.length && game.results[p] === "Pecundang")
+    return "#" + (game.finish.length + 1) + " · Charity";
   const i = game.finish.indexOf(p);
   return i < 0
     ? game.results[p]
@@ -121,6 +187,18 @@ function move(c: number) {
   return selected.value.find((m) => m[0] === c);
 }
 function choose(c: number) {
+  if (g.value?.offer) {
+    if (!myTurn.value || g.value.offer.card) return;
+    if (move(c)) {
+      selected.value = [];
+      return;
+    }
+    selected.value = [];
+    if (g.value.offerMode === "show") {
+      selected.value = [[c, c % 54]];
+      return;
+    }
+  }
   if (move(c)) selected.value = selected.value.filter((m) => m[0] !== c);
   else if (selected.value.length < 5) {
     if (isJoker(c)) {
@@ -132,6 +210,7 @@ function choose(c: number) {
 }
 function start(action: string) {
   send(action, {
+    club: action === "room" ? club.value : "",
     names: action === "local" ? names.value : [],
     rules: {
       ...rules,
@@ -151,7 +230,10 @@ onUnmounted(() => clearInterval(clock));
       <div>Capsah<small>KEVINSIDE &nbsp; / &nbsp; CARD CLUB</small></div>
     </div>
     <nav>
-      <button v-if="g?.owner && !g.done" @click="panel = 'Hentikan permainan'">
+      <button
+        v-if="g?.owner && !g.done && !g.vote"
+        @click="panel = 'Hentikan permainan'"
+      >
         Stop
       </button>
       <button @click="panel = 'Aturan'">ⓘ Aturan</button
@@ -241,6 +323,11 @@ onUnmounted(() => clearInterval(clock));
             </select>
           </div>
         </div>
+        <label for="offer-mode">Jika penawaran disetujui</label>
+        <select id="offer-mode" v-model="rules.offer_mode">
+          <option value="auto">Buka otomatis dengan kartu tawaran</option>
+          <option value="show">Tunjukkan saja · bebas memilih pembuka</option>
+        </select>
         <label class="waris-option">
           <input type="checkbox" v-model="rules.waris" />
           <span
@@ -328,7 +415,8 @@ onUnmounted(() => clearInterval(clock));
           }}
         </p>
         <template v-if="profile && !profile.guest"
-          ><div class="row">
+          ><ClubPanel v-model="club" />
+          <div class="row">
             <button :disabled="!valid" @click="start('room')">Buat ruang</button
             ><input
               placeholder="Kode ruang"
@@ -368,20 +456,47 @@ onUnmounted(() => clearInterval(clock));
         </details>
       </div>
     </section>
+    <section v-else-if="g.removed" class="setup waiting">
+      <h2>Anda dikeluarkan melalui voting</h2>
+      <p>Hasil pertandingan Anda tercatat kalah.</p>
+      <button @click="home">Kembali ke lobi</button>
+    </section>
     <section v-else-if="g.stopped" class="setup waiting">
       <h2>Permainan dihentikan pemilik</h2>
       <button @click="home">Kembali ke lobi</button>
     </section>
     <section v-else-if="g.lobby" class="setup waiting">
       <h2>Menunggu pemain</h2>
+      <p v-if="g.clubTitle">Khusus anggota {{ g.clubTitle }}</p>
       <p>Bagikan kode ruang ini</p>
       <h2>{{ g.code }}</h2>
       <p>{{ g.names.join(" · ") }} ({{ g.names.length }}/{{ g.players }})</p>
     </section>
     <section v-else class="play">
       <div class="row">
-        <strong>PUTARAN {{ g.round }} {{ g.charity ? "· CHARITY" : "" }}</strong
-        ><button @click="panel = 'Riwayat'">Riwayat ↗</button>
+        <strong
+          >PUTARAN {{ g.round }} {{ g.charity ? "· CHARITY" : "" }}</strong
+        >
+        <div class="tools">
+          <button v-if="!g.done" @click="panel = 'Voting kick'">Kick</button>
+          <button @click="panel = 'Obrolan'">
+            Chat
+            <span
+              v-if="latestMessage && latestMessage.time > seen"
+              aria-live="polite"
+              aria-label="Pesan baru"
+              >{{ latestMessage.sticker || "🔔" }}</span
+            >
+          </button>
+          <button @click="panel = 'Riwayat'">Riwayat ↗</button>
+          <button
+            @click="toggleScreen"
+            :aria-label="fullscreen ? 'Keluar layar penuh' : 'Layar penuh'"
+            :title="fullscreen ? 'Keluar layar penuh' : 'Layar penuh'"
+          >
+            {{ fullscreen ? "↙" : "⛶" }}
+          </button>
+        </div>
       </div>
       <div class="felt" :class="{ many: g.names.length > 6 }">
         <div
@@ -400,23 +515,74 @@ onUnmounted(() => clearInterval(clock));
         <div class="players">
           <div
             v-for="p in g.order"
-            :key="p"
-            class="seat"
+            :key="g.code + p"
+            class="seat-anchor"
             :style="position(p)"
-            :title="g.names[p]"
             :class="{
-              current: p === g.turn && !g.done,
-              skip: g.skip.includes(p) && p !== g.turn,
-              won: g.finish.includes(p),
+              reverse: parseFloat(position(p).left) > 50,
+              expanded: opponent === p && g.counts[p],
             }"
           >
-            <b>{{ g.names[p][0].toUpperCase() }}</b><span
-              >{{ !g.local && p === g.me ? "Anda" : g.names[p]
-              }}<small>{{
-                place(p) ||
-                (g.skip.includes(p) ? "Lewat" : g.counts[p] + " kartu")
-              }}</small></span
+            <button
+              class="seat"
+              :title="g.names[p]"
+              :disabled="p === g.me || !g.counts[p] || g.done"
+              :aria-expanded="
+                p !== g.me && g.counts[p] ? opponent === p : undefined
+              "
+              @click="opponent = opponent === p ? undefined : p"
+              :class="{
+                current: p === g.turn && !g.done && !g.preparing,
+                danger: p !== g.me && g.counts[p] > 0 && g.counts[p] <= 6,
+                skip: g.skip.includes(p) && p !== g.turn,
+                won: g.finish.includes(p),
+              }"
             >
+              <i
+                v-if="p !== g.me && g.counts[p] && opponent !== p"
+                class="mini-back"
+                :key="g.counts[p]"
+                aria-hidden="true"
+                >♠</i
+              >
+              <b v-else>{{ g.names[p][0].toUpperCase() }}</b><span
+                >{{ !g.local && p === g.me ? "Anda" : g.names[p]
+                }}<small>{{
+                  place(p) ||
+                  (g.skip.includes(p) ? "Lewat · " : "") +
+                    (p !== g.me && g.counts[p] <= 6 && g.counts[p] > 0
+                      ? "⚠ "
+                      : "") +
+                    g.counts[p] +
+                    " kartu"
+                }}</small></span
+              >
+            </button>
+            <div
+              v-if="opponent === p && g.counts[p]"
+              class="opponent"
+              aria-hidden="true"
+              :style="{ '--count': g.counts[p] }"
+            >
+              <i
+                v-for="n in g.counts[p]"
+                :key="n"
+                :style="{ animationDelay: Math.min(n * 22, 350) + 'ms' }"
+                >♠</i
+              >
+            </div>
+            <button
+              class="early-skip"
+              v-if="opponent === p && g.local && g.skippable.includes(p)"
+              :disabled="busy"
+              @click="
+                send('skip', { target: p });
+                opponent = undefined;
+              "
+            >
+              Lewat lebih awal · {{ g.names[p] }}
+            </button>
+            <SeatChat :player="p" :messages="g.chat ?? []" :paused="!!panel" />
           </div>
         </div>
         <div v-if="g.done" class="outcome">
@@ -427,7 +593,28 @@ onUnmounted(() => clearInterval(clock));
           <button class="gold" @click="home">Kembali ke lobi</button>
         </div>
         <template v-else>
-          <div v-if="g.top" class="pile">
+          <div v-if="g.preparing" class="preparation">
+            <strong>Persiapan</strong>
+            <div>
+              {{
+                Math.min(60, Math.max(0, Math.ceil(g.preparing - now / 1000)))
+              }}
+              dtk
+            </div>
+            <small>{{
+              g.local
+                ? "Siapkan perangkat"
+                : g.ready?.length + " / " + g.humans + " siap"
+            }}</small>
+            <button
+              class="gold"
+              :disabled="busy || g.ready?.includes(g.me)"
+              @click="send('ready')"
+            >
+              Siap
+            </button>
+          </div>
+          <div v-else-if="g.top" class="pile">
             <div>
               <Card
                 v-for="[c, f] in g.top.moves"
@@ -442,19 +629,24 @@ onUnmounted(() => clearInterval(clock));
             <div>♠ ♥ ♣ ♦</div>
             Buka putaran
           </div>
-          <div v-if="g.history.length" class="last">
+          <div
+            v-if="g.history.length && !g.history.at(-1)?.moves.length"
+            class="last"
+          >
             {{ g.names[g.history.at(-1)!.player] }} ·
             {{ g.history.at(-1)?.label }}
           </div>
-          <div class="turn">
+          <div v-if="!g.preparing" class="turn">
             {{
-              g.waris?.length
-                ? "WARIS · " + g.names[g.turn]
-                : g.bombOnly
-                  ? "Kesempatan BOM · " + g.names[g.turn]
-                  : myTurn && !g.local
-                    ? "Giliran Anda"
-                    : "Giliran " + g.names[g.turn]
+              g.offer
+                ? (g.offer.card ? "Suara · " : "Menawar · ") + g.names[g.turn]
+                : g.waris?.length
+                  ? "WARIS · " + g.names[g.turn]
+                  : g.bombOnly
+                    ? "Kesempatan BOM · " + g.names[g.turn]
+                    : myTurn && !g.local
+                      ? "Giliran Anda"
+                      : "Giliran " + g.names[g.turn]
             }}
             {{
               g.deadline
@@ -467,7 +659,27 @@ onUnmounted(() => clearInterval(clock));
         </template>
       </div>
       <template v-if="!g.done">
-        <div class="handoff" v-if="covered">
+        <div v-if="g.vote" class="vote-panel">
+          <strong>Keluarkan {{ g.names[g.vote.target] }}?</strong>
+          <small
+            >Suara rahasia ·
+            {{ Math.max(0, Math.ceil(g.vote.until - now / 1000)) }} dtk</small
+          >
+          <template v-if="g.vote.eligible">
+            <button :disabled="busy" @click="send('vote', { agree: false })">
+              Tolak
+            </button>
+            <button
+              class="gold"
+              :disabled="busy"
+              @click="send('vote', { agree: true })"
+            >
+              Setuju
+            </button>
+          </template>
+          <span v-else>Menunggu hasil voting</span>
+        </div>
+        <div class="handoff" v-else-if="covered">
           <div class="backs" aria-label="Kartu tertutup">
             <i v-for="n in Math.min(7, g.counts[g.turn])" :key="n">♠</i>
           </div>
@@ -478,12 +690,27 @@ onUnmounted(() => clearInterval(clock));
             {{ g.waris?.length ? "Buka WARIS" : "Buka" }}
           </button>
         </div>
+        <div
+          v-else-if="
+            hidden && g.hand.length && !g.duel.length && !g.waris?.length
+          "
+          class="handoff"
+        >
+          <div class="backs" aria-label="Kartu tertutup">
+            <i v-for="n in Math.min(7, g.hand.length)" :key="n">♠</i>
+          </div>
+          <button class="gold" @click="hidden = false">Buka kartu</button>
+        </div>
         <div v-else-if="g.waris?.length" class="waris-panel">
           <strong>WARIS · {{ g.names[g.turn] }}</strong>
           <template v-if="g.me === g.turn">
             <p>
-              Kartu terakhir Anda tidak dikalahkan. Siapa yang membuka putaran
-              {{ g.round + 1 }}?
+              {{
+                g.top?.label.startsWith("BOM")
+                  ? "BOM Anda menang."
+                  : "Kartu terakhir Anda tidak dikalahkan."
+              }}
+              Siapa yang membuka putaran {{ g.round + 1 }}?
             </p>
             <div class="waris-choices">
               <button
@@ -501,8 +728,63 @@ onUnmounted(() => clearInterval(clock));
           </p>
         </div>
         <template v-else>
-          <PlayerHand v-if="!g.duel.length" :key="g.me" @choose="choose" />
-          <div class="controls" v-if="g.duel.length">
+          <section v-if="g.offer" class="offer-panel" aria-live="polite">
+            <div v-if="g.offer.card" class="offer-card">
+              <Card :physical="g.offer.card[0]" :face="g.offer.card[1]" />
+            </div>
+            <div>
+              <strong>{{
+                g.offer.card
+                  ? g.names[g.offer.owner] + " menawarkan kartu"
+                  : "Penawaran · " + g.names[g.offer.owner]
+              }}</strong>
+              <p v-if="!g.offer.card && myTurn">
+                Pilih satu kartu dari tangan Anda. Jika ditolak, kartu tetap di
+                tangan.
+              </p>
+              <p>
+                {{
+                  g.offerMode === "auto"
+                    ? "Jika semua setuju, kartu ini langsung membuka putaran berikutnya."
+                    : "Jika semua setuju, penawar bebas memilih pembuka. Kartu ini tetap di tangan."
+                }}
+              </p>
+              <p v-if="g.offer.card">
+                {{ g.offer.accepted.length }} dari
+                {{ g.offer.pending.length + g.offer.accepted.length }} setuju ·
+                Menunggu {{ g.names[g.turn] }}
+              </p>
+            </div>
+          </section>
+          <PlayerHand
+            v-if="!g.duel.length"
+            :key="g.me"
+            @choose="choose"
+            @hide="hidden = true"
+          />
+          <div v-if="g.offer" class="controls">
+            <template v-if="g.me === g.turn">
+              <template v-if="g.offer.card">
+                <button :disabled="busy" @click="send('reject')">Tolak</button>
+                <button class="gold" :disabled="busy" @click="send('accept')">
+                  Setuju
+                </button>
+              </template>
+              <template v-else>
+                <button :disabled="busy" @click="send('cancel_offer')">
+                  Tanpa tawaran
+                </button>
+                <button
+                  class="gold"
+                  :disabled="busy || selected.length !== 1"
+                  @click="send('offer', { moves: selected })"
+                >
+                  Kirim tawaran
+                </button>
+              </template>
+            </template>
+          </div>
+          <div class="controls" v-else-if="g.duel.length">
             Seri · Pilih suit
             <button
               v-for="(s, i) in signs"
@@ -513,7 +795,7 @@ onUnmounted(() => clearInterval(clock));
               {{ s }}
             </button>
           </div>
-          <div class="controls" v-else>
+          <div class="controls" v-else-if="!g.preparing">
             <button :disabled="!myTurn" @click="send('hint')">
               ✧ {{ store.hintIndex ? "Petunjuk lain" : "Petunjuk" }}</button
             ><button
@@ -522,9 +804,22 @@ onUnmounted(() => clearInterval(clock));
               @click="store.cancelHint"
             >
               Matikan petunjuk</button
-            ><button :disabled="!myTurn" @click="send('play')">
-              {{ g.bombOnly ? "Lewati BOM" : "Lewat" }}</button
             ><button
+              :disabled="busy || (!myTurn && !g.skippable.includes(g.me))"
+              @click="send(g.turn === g.me ? 'play' : 'skip')"
+            >
+              {{ g.bombOnly ? "Lewati BOM" : "Lewat" }}
+            </button>
+            <button
+              v-if="!g.bombOnly && g.hand.length > 1"
+              :disabled="
+                !myTurn || !selected.length || selected.length >= g.hand.length
+              "
+              @click="send('play_offer', { moves: selected })"
+            >
+              Main &amp; tawarkan
+            </button>
+            <button
               class="gold"
               :disabled="!myTurn || !selected.length"
               @click="send('play', { moves: selected })"
@@ -548,6 +843,26 @@ onUnmounted(() => clearInterval(clock));
         <h2>{{ panel }}</h2>
         <button aria-label="Tutup" @click="panel = ''">✕</button>
       </div>
+      <template v-if="panel === 'Voting kick' && g">
+        <p v-if="!g.kickTargets?.length" role="status">
+          {{ g.kickReason || "Voting belum tersedia di meja ini." }}
+        </p>
+        <p v-else>
+          Pilih lawan yang ingin dikeluarkan. Setiap lawan hanya bisa Anda
+          usulkan sekali per pertandingan. Semua pemain aktif selain target
+          harus menyetujui. Suara Anda otomatis setuju.
+        </p>
+        <button
+          v-for="p in g.kickTargets"
+          class="full"
+          :key="p"
+          :disabled="busy"
+          @click="send('kick', { target: p })"
+        >
+          {{ g.names[p] }}
+        </button>
+      </template>
+      <TableChat v-if="panel === 'Obrolan' && g" />
       <template v-if="panel === 'Satu perangkat'">
         <p>
           Isi nama berbeda untuk tiap kursi. Serahkan perangkat sebelum membuka
@@ -648,21 +963,56 @@ onUnmounted(() => clearInterval(clock));
           Balas dengan jumlah yang sama. Mainkan satuan, pasangan, tiga sejenis
           atau lima kartu. Urutan lima kartu dari rendah ke tinggi adalah
           straight, flush, full house, straight flush, lalu empat sejenis + satu
-          kartu. Dalam straight, 2 hanya boleh di awal.
+          kartu. Dalam straight, 2 hanya boleh di awal. Full house membandingkan
+          angka triple, angka pair, lalu simbol triple dan pair.
+        </p>
+        <h3>Penawaran</h3>
+        <p>
+          Pilih kartu, tekan Main &amp; tawarkan, lalu pilih satu kartu lain.
+          Semua lawan yang masih bisa bermain harus setuju agar penawar menang
+          putaran. Satu penolakan mengembalikan urutan giliran tanpa melewatkan
+          siapa pun. Penawaran tidak berlaku untuk BOM, seri, atau kartu
+          terakhir.
         </p>
         <h3>WARIS</h3>
         <p>
           Aktifkan sebelum bermain. Jika kartu terakhir tidak dikalahkan,
           pemenang menunjuk satu pemain yang masih memegang kartu, termasuk yang
-          lewat. Bot atau waktu habis mengikuti urutan meja. BOM tetap mengikuti
-          aturan Charity.
+          lewat. Bot atau waktu habis mengikuti urutan meja. Pemenang BOM
+          terakhir juga dapat memilih pembuka jika WARIS aktif dan ada putaran
+          lanjutan.
         </p>
         <h3>Lewat dan BOM</h3>
         <p>
-          Setelah lewat, hanya BOM yang bisa dimainkan. Kalahkan single 2 dengan
-          empat simbol satu angka atau royal flush. Pelaku BOM menang dan keluar
-          bersama korban. Pemain tersisa lanjut Charity. Hindari menyisakan satu
-          kartu 2 untuk penutup.
+          Saat persiapan, gunakan Susun untuk memilih kartu dan membuat dek
+          pribadi. Permainan dimulai setelah 60 detik atau semua siap. Ketuk
+          tumpukan lawan untuk melihat jumlah kartu tertutup. Tanda ⚠ muncul
+          saat tersisa enam kartu atau kurang.
+        </p>
+        <p>
+          Setelah ada kartu di meja, Anda boleh lewat sebelum giliran. Pada
+          perangkat bersama, pilih kursi pemain yang ingin lewat. Setelah lewat,
+          hanya BOM yang bisa dimainkan. Kalahkan single 2 dengan empat simbol
+          satu angka atau royal flush. Untuk menimpa BOM, mainkan BOM yang lebih
+          besar. Royal flush mengalahkan empat simbol. Pemenang BOM terakhir
+          mendapat peringkat setelah pemenang sebelumnya. Korban terakhir di
+          posisi terbawah. Pemain tersisa lanjut Charity.
+        </p>
+        <h3>Privasi dan voting</h3>
+        <p>
+          Balik kartu menyembunyikan tangan tanpa menghapus pilihan. Tekan Buka
+          kartu untuk melihatnya kembali. Pada meja akun dengan minimal tiga
+          pemain aktif, pilih Kick lalu nama lawan. Anda hanya bisa mengusulkan
+          setiap lawan sekali. Satu penolakan atau waktu habis membatalkan
+          voting. Pilihan tiap orang dirahasiakan.
+        </p>
+        <h3>Grup</h3>
+        <p>
+          Buka Grup saya di lobi untuk membuat grup atau meminta masuk. Pemilik
+          menyetujui permintaan. Pilih grup pada Ruang baru sebelum membuat
+          meja. Juara pertama mendapat 4 poin, kedua 2, sisanya 0 dan pecundang
+          −1. Dalam rangkaian BOM, hanya korban terakhir yang kehilangan satu
+          poin.
         </p></template
       >
       <RoundHistory

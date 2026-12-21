@@ -37,7 +37,8 @@ def classify(faces, bomb=False):
     if n == 4:
         return [50, rank, suit]
     if sorted(count.values()) == [2, 3]:
-        return [30, rank, suit]
+        pair = next(r for r in count if r != rank)
+        return [30, rank, pair, suit, max(f % 4 for f in faces if f // 4 == pair)]
     flush = len({f % 4 for f in faces}) == 1
     # Angka 2 hanya rendah pada straight.
     order = sorted(((-1 if f // 4 == 12 else f // 4), f % 4) for f in faces)
@@ -62,8 +63,11 @@ def validate(hand, moves, top, rules):
             0 <= face < 52 and (card % 54 >= 52 or card % 54 == face),
             "Deklarasi kartu tidak valid.",
         )
-    bomb = bool(rules["bomb"] and top and top["key"][:2] == [1, 12])
+    counter = bool(top and top["key"][0] >= 60)
+    bomb = bool(rules["bomb"] and top and (counter or top["key"][:2] == [1, 12]))
     key = classify([f for _, f in moves], bomb)
+    if counter:
+        require(key[0] >= 60 and key > top["key"], "Gunakan BOM yang lebih besar.")
     if rules["no_two"] and key[:2] == [1, 12] and len(hand) == 1:
         raise ValueError("Tidak boleh menutup dengan satu kartu 2.")
     if top and key[0] < 60:

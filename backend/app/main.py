@@ -40,6 +40,7 @@ class Rules(BaseModel):
     seats: list[int] = Field(default_factory=list, max_length=10)
     bomb: bool = True
     waris: bool = False
+    offer_mode: Literal["auto", "show"] = "auto"
     charity: bool = True
     no_two: bool = True
     seconds: int = Field(0, ge=0, le=180)
@@ -53,15 +54,39 @@ class Action(BaseModel):
         "room",
         "join",
         "play",
+        "play_offer",
+        "offer",
+        "cancel_offer",
+        "accept",
+        "reject",
         "inherit",
         "read",
         "hint",
         "local",
         "open",
         "stop",
+        "club_create",
+        "club_request",
+        "club_delete",
+        "club_approve",
+        "club_reject",
+        "kick",
+        "vote",
         "arrange",
+        "group",
+        "ready",
+        "chat",
+        "skip",
     ]
+    club: str = Field("", max_length=12)
+    ticket: str = Field("", max_length=32)
+    title: str = Field("", max_length=40)
+    agree: bool | None = Field(None, strict=True)
+    message: str = Field("", max_length=180)
+    sticker: Literal["", "👏", "😂", "🔥", "😮", "🤝", "😎"] = ""
+    group: int = Field(0, ge=0, le=81, strict=True)
     names: list[str] = Field(default_factory=list, max_length=10)
+    regroup: list[int] = Field(default_factory=list, max_length=81)
     order: list[int] = Field(default_factory=list, max_length=81)
     offset: int = Field(0, ge=0)
     code: str = Field("", max_length=32)

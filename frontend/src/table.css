@@ -1,0 +1,457 @@
+/* Ukur terhadap viewport aplikasi, termasuk saat ditanam dalam KevInside. */
+body:has(.play) {
+  min-height: 0;
+}
+#app:has(.play) {
+  height: 100dvh;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+}
+#app:has(.play) header {
+  padding: 6px 3%;
+  gap: 6px;
+}
+#app:has(.play) header button,
+.play .row button,
+.play select,
+.play .arrange-bar button {
+  padding: 5px 10px;
+  font-size: 13px;
+}
+#app:has(.play) .seal {
+  height: 34px;
+  width: 30px;
+  font-size: 22px;
+}
+#app:has(.play) .brand small {
+  display: none;
+}
+main:has(.play) {
+  grid-row: 2;
+  min-width: 0;
+  width: 100%;
+  margin: 0 auto;
+  padding: 0 2%;
+  min-height: 0;
+}
+.play {
+  container-type: inline-size;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  padding: 5px 0 8px;
+  gap: 4px;
+}
+.tools {
+  display: flex;
+  gap: 5px;
+}
+.play .felt,
+.play .felt.many {
+  flex: 1 1 0;
+  height: auto;
+  margin: 5px 0;
+  gap: 1.3cqh;
+}
+.felt button.seat {
+  pointer-events: auto;
+  transition:
+    box-shadow 0.2s,
+    border-color 0.2s;
+}
+.felt button.seat:disabled {
+  opacity: 1;
+}
+.felt button.seat:hover:enabled {
+  background: #153c32;
+}
+.felt button.seat.danger {
+  border-color: #ff9278;
+  background: #521f22;
+  opacity: 1;
+}
+.seat.danger small {
+  color: #ffccb9;
+  font-weight: bold;
+}
+.mini-back {
+  display: grid;
+  place-items: center;
+  width: 23px;
+  height: 32px;
+  flex: none;
+  background: repeating-linear-gradient(45deg, #173f56 0 3px, #20526a 3px 5px);
+  border: 1px solid ivory;
+  border-radius: 4px;
+  box-shadow:
+    -3px 0 #8eb3bc,
+    -5px 0 #225169;
+  margin-left: 6px;
+  transform: rotate(-9deg);
+  animation: flip 0.4s;
+}
+
+.seat-anchor {
+  min-width: min(70px, 19cqw);
+  position: absolute;
+  transform: translate(-50%, -50%);
+  max-width: 19.5%;
+}
+.felt .seat-anchor .seat {
+  position: relative;
+  transform: none;
+  max-width: 100%;
+  width: 100%;
+}
+.seat-anchor:has(.seat-chat) {
+  z-index: 5;
+}
+.seat-anchor.expanded {
+  z-index: 4;
+}
+.felt .seat-anchor.expanded .seat {
+  border-color: var(--gold);
+  box-shadow: 0 0 0 2px #ffdb8666;
+}
+.opponent,
+.early-skip {
+  position: absolute;
+  --width: min(46cqw, 320px);
+  width: var(--width);
+  left: calc(
+    50% +
+      clamp(
+        1px + var(--width) / 2 - 49cqw + var(--offset),
+        0px,
+        49cqw - var(--width) / 2 + var(--offset) - 1px
+      )
+  );
+  translate: -50% 0;
+}
+.opponent {
+  bottom: calc(100% + 3px);
+  display: flex;
+  justify-content: center;
+  --back: clamp(12px, 4.6cqh, 29px);
+  --width: min(52cqw, 380px, calc(var(--count) * (var(--back) + 2px)));
+}
+.opponent i {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: var(--back);
+  aspect-ratio: 0.7;
+  background: repeating-linear-gradient(45deg, #163753 0 3px, #225473 3px 5px);
+  color: #ffd987;
+  border: 1px solid #fff5d9;
+  border-radius: 3px;
+  font: normal calc(var(--back) * 0.62) Georgia;
+  box-shadow: 0 2px 5px #03171277;
+  animation: flip 0.25s both;
+}
+.opponent i:not(:last-child) {
+  margin-right: calc(
+    (var(--width) - var(--back)) / max(1, var(--count) - 1) - var(--back)
+  );
+}
+.early-skip {
+  top: calc(100% + 3px);
+  background: #183f37;
+  color: var(--gold);
+  font-size: 11px;
+  padding: 4px;
+  pointer-events: auto;
+}
+.early-skip:hover:not(:disabled) {
+  background: #204f40;
+}
+.preparation {
+  display: grid;
+  gap: 4px;
+  justify-items: center;
+}
+.preparation div {
+  font: bold clamp(18px, 8cqh, 44px) Georgia;
+  color: #fff4d5;
+}
+.preparation button {
+  padding: 5px 22px;
+}
+.felt .last,
+.felt .pile p {
+  font-size: clamp(11px, 3.3cqh, 15px);
+  margin: 0;
+}
+.felt .turn {
+  padding: 4px 12px;
+}
+.play .controls {
+  gap: 6px;
+  position: static;
+  padding: 0;
+}
+.play .controls button {
+  min-width: 0;
+  padding: 8px 16px;
+}
+.play .hand {
+  --card-limit: clamp(40px, min(10.5dvh, 14vw), 79px);
+  --cw: clamp(
+    28px,
+    calc(
+      (100cqw - 26px - 8px * var(--decks)) /
+        (var(--total) * 0.34 + var(--decks) * 0.66)
+    ),
+    var(--card-limit)
+  );
+  gap: 8px;
+  flex: none;
+  flex-wrap: nowrap;
+  justify-content: safe center;
+  overflow-x: auto;
+  padding: 20px 12px 7px;
+  scrollbar-width: thin;
+}
+.hand-pile {
+  position: relative;
+  display: flex;
+  flex: var(--gaps) 0 var(--cw);
+  min-width: calc(var(--cw) + var(--gaps) * 11px);
+  max-width: calc(var(--size) * (var(--cw) + 4px));
+}
+.play .hand.compact {
+  --cw: 28px;
+  flex-wrap: wrap;
+  row-gap: 14px;
+}
+.play .hand.compact.grouped {
+  row-gap: 32px;
+}
+.hand.grouped {
+  padding-top: 34px;
+}
+.grouped .hand-pile {
+  outline: 1px solid #f3cc8370;
+  outline-offset: 2px;
+  border-radius: 5px;
+  background: #e3d8b50d;
+}
+.pile-name {
+  position: absolute;
+  bottom: calc(100% + 17px);
+  left: 0;
+  font-size: 10px;
+  line-height: 14px;
+  font-weight: 700;
+  color: var(--gold);
+  white-space: nowrap;
+}
+.play .hand button {
+  flex: 0 0 var(--cw);
+  transition:
+    transform 0.2s,
+    translate 0.2s;
+  margin: 0;
+}
+.play .hand button:not(:last-of-type) {
+  flex-basis: clamp(
+    11px,
+    calc((100% - var(--cw)) / max(1, var(--gaps))),
+    calc(var(--cw) + 4px)
+  );
+  text-align: left;
+}
+.play .hand button > * {
+  pointer-events: none;
+}
+.play .hand button:hover:not(:disabled) {
+  background: none;
+}
+.play .hand button[aria-pressed="true"] {
+  z-index: auto;
+  outline-offset: -2px;
+}
+.play .arrange-bar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  flex-wrap: wrap;
+  margin: 0;
+}
+.arrange-bar p {
+  font-size: 12px;
+  margin: 0;
+}
+.play .offer-panel {
+  margin: 2px auto;
+  padding: 4px 10px;
+  gap: 8px;
+}
+.play .offer-card {
+  --cw: 38px;
+}
+.play .offer-panel p {
+  font-size: 12px;
+  margin: 0;
+}
+.play .offer-panel strong {
+  letter-spacing: 0.7px;
+}
+@container (height < 300px) {
+  .felt .seat {
+    padding: 2px 6px;
+    font-size: 11px;
+  }
+  .seat b {
+    display: none;
+  }
+  .felt .last,
+  .empty div {
+    display: none;
+  }
+  .felt .turn {
+    padding: 2px 8px;
+    font-size: 11px;
+  }
+  .preparation {
+    gap: 0;
+  }
+  .flight,
+  .pile {
+    --cw: min(10cqw, 18cqh);
+  }
+}
+@media (max-width: 820px), (max-height: 550px) {
+  .play .controls button,
+  #app:has(.play) header button,
+  .play .row button,
+  .play select,
+  .play .arrange-bar button {
+    font-size: 12px;
+    padding: 5px 7px;
+  }
+  .play .controls {
+    gap: 4px;
+  }
+  .play .hand-menu,
+  .play > .row {
+    gap: 2px;
+  }
+  .play .row strong {
+    letter-spacing: 0.4px;
+    font-size: 10px;
+  }
+  .play .arrange-bar p {
+    display: none;
+  }
+  .felt .mini-back {
+    width: 13px;
+    height: 21px;
+    font-size: 9px;
+    margin-left: 3px;
+  }
+  .seat.danger small {
+    font-size: 9px;
+  }
+  .play .seat {
+    gap: 3px;
+  }
+  #app:has(.play) .brand {
+    font-size: 17px;
+    gap: 5px;
+  }
+}
+@media (max-width: 580px) {
+  .play .seat {
+    display: grid;
+    justify-items: center;
+    gap: 0;
+  }
+  .seat .mini-back {
+    position: absolute;
+    top: -10px;
+    right: -2px;
+    rotate: 15deg;
+  }
+  .play .seat span {
+    max-width: 100%;
+  }
+
+  .play .pile,
+  .play .flight {
+    --cw: 9.4cqw;
+  }
+  .play .row.hand-menu button {
+    margin: 0 1px;
+  }
+}
+@media (max-height: 550px) {
+  #app:has(.play) header {
+    position: absolute;
+    top: 2px;
+    left: 2%;
+    padding: 0;
+    border: 0;
+    z-index: 1;
+  }
+  #app:has(.play) .brand,
+  .play > .row:first-child strong,
+  .handoff .backs {
+    display: none;
+  }
+  .play > .row:first-child {
+    justify-content: flex-end;
+  }
+  .play {
+    gap: 1px;
+    padding: 2px 0;
+  }
+  .play .hand:not(.grouped) {
+    padding: 13px 10px 4px;
+    --card-limit: clamp(32px, 9.5dvh, 50px);
+  }
+  .play .hand button[aria-pressed="true"] {
+    translate: 0 -10px;
+  }
+  .play .handoff,
+  .play .offer-panel,
+  .play .waris-panel {
+    padding: 2px;
+    margin: 0 auto;
+  }
+  .handoff p,
+  .handoff button {
+    display: inline;
+    margin: 0 4px;
+  }
+  .play .offer-card {
+    --cw: 24px;
+  }
+  .play .offer-panel p {
+    font-size: 11px;
+  }
+}
+.vote-panel {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  padding: 10px;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 520px) {
+  .play .hand-menu strong {
+    display: none;
+  }
+  .play .hand-menu button,
+  .play .tools button {
+    padding-inline: 5px;
+  }
+  .play > .row:has(.tools button:nth-child(4)) strong {
+    letter-spacing: 0;
+    font-size: 9px;
+  }
+}

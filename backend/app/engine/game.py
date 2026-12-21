@@ -3,6 +3,7 @@
 import random
 import time
 
+from . import voting
 from .cards import NAMES, candidates, require, validate
 
 rng = random.SystemRandom()
@@ -92,7 +93,11 @@ def reset(g, winner):
 
 def close_round(g, winner):
     # Tunggu semua balasan dan suit selesai. BOM memiliki aturan charity sendiri.
-    if g["rules"].get("waris") and not g["hands"][winner]:
+    if (
+        g["rules"].get("waris")
+        and not g["hands"][winner]
+        and winner not in g.get("kicked", [])
+    ):
         g.update(turn=winner, waris=cycle(g, winner), duel=[])
     else:
         reset(g, winner)
@@ -102,13 +107,15 @@ def inherit(g, p, target, automatic=False):
     require(not g["done"] and g["turn"] == p, "Tunggu giliran Anda.")
     require(target in g.get("waris", []), "Pilih pemain aktif untuk membuka putaran.")
     label = "WARIS otomatis" if automatic else "WARIS"
-    g["history"].append({
-        "player": p,
-        "round": g["round"],
-        "moves": [],
-        "label": f"{label} → {g['names'][target]}",
-        "target": target,
-    })
+    g["history"].append(
+        {
+            "player": p,
+            "round": g["round"],
+            "moves": [],
+            "label": f"{label} → {g['names'][target]}",
+            "target": target,
+        }
+    )
     reset(g, target)
     clock(g)
 
@@ -124,7 +131,7 @@ def advance(g, p, bomb=False):
         g["done"] = True
         return
     if bomb:
-        reset(g, p)
+        close_round(g, p)
         return
     for nxt in active:
         if nxt not in g["skip"] + g["leaders"]:
@@ -137,16 +144,132 @@ def advance(g, p, bomb=False):
         close_round(g, g["leaders"][0])
 
 
-def play(g, p, moves, sign=None):
+def vote_kick(g, p, agree):
+    if not voting.cast(g, p, agree):
+        return
+    # Pertahankan kartu meja. Jika pemimpin dikeluarkan, ia tidak bisa ikut suit.
+    removed = g["kicked"][-1]
+    if removed in g["leaders"] and len(g["leaders"]) > 1:
+        g["leaders"].remove(removed)
+    if removed == g["turn"]:
+        advance(g, removed)
+        clock(g)
+
+
+def resolve_bomb(g):
+    # Baru tetapkan peringkat saat tidak ada lagi balasan BOM.
+    winner = g["top"]["player"]
+    g["finish"].append(winner)
+    g["results"][winner] = "Pemenang BOM"
+    g["charity"] = True
+    advance(g, winner, True)
+
+
+def start_offer(g, p):
+    # Penawaran hanya berlaku saat masih ada lawan yang dapat membalas.
+    # Reaksi BOM tetap diproses lebih dahulu, tanpa membuka kartu pemilik BOM.
+    if g["done"] or g.get("reactions") or not g["top"] or g["leaders"] != [p]:
+        return
+    voters = [s for s in cycle(g, p) if s != p and s not in g["skip"]]
+    if voters:
+        g["offer"] = {"owner": p, "pending": voters, "accepted": [], "card": None}
+        g["turn"] = p
+
+
+def offer_action(g, p, action, moves=(), automatic=False):
+    offer = g.get("offer")
+    require(offer and not g["done"] and g["turn"] == p, "Bukan giliran penawaran Anda.")
+    owner = offer["owner"]
+    event = {"player": p, "round": g["round"], "moves": []}
+    auto_open = g["rules"].get("offer_mode", "auto") == "auto"
+    if offer["card"] is None:
+        require(
+            p == owner and action in ("offer", "cancel_offer"),
+            "Pilih kartu atau batalkan.",
+        )
+        if action == "offer":
+            require(len(moves) == 1, "Tawarkan tepat satu kartu.")
+            card, face = moves[0]
+            if auto_open:
+                # Pembuka harus sah, termasuk aturan larangan menutup dengan 2.
+                validate(g["hands"][p], moves, None, g["rules"])
+            else:
+                require(card in g["hands"][p], "Kartu bukan milik Anda.")
+                face = card % 54
+            offer["card"] = [card, face]
+            g["turn"] = offer["pending"][0]
+            event.update(label="Menawarkan kartu", offered=offer["card"])
+        else:
+            event["label"] = "Penawaran dibatalkan"
+            del g["offer"]
+            advance(g, owner)
+    else:
+        require(
+            action in ("accept", "reject") and p == offer["pending"][0],
+            "Tentukan pilihan setuju atau tolak.",
+        )
+        if action == "reject":
+            event["label"] = "Menolak tawaran"
+            del g["offer"]
+            # Persetujuan sebelumnya bukan skip jika tidak bulat.
+            advance(g, owner)
+        else:
+            event["label"] = "Menyetujui tawaran"
+            offer["accepted"].append(offer["pending"].pop(0))
+            if offer["pending"]:
+                g["turn"] = offer["pending"][0]
+            else:
+                event["label"] += f" · {g['names'][owner]} menang putaran"
+                event["skipped"] = offer["accepted"]
+                del g["offer"]
+                reset(g, owner)
+    if automatic:
+        event["label"] += " (otomatis)"
+    g["history"].append(event)
+    if action == "accept" and not offer["pending"] and auto_open:
+        # Gunakan jalur bermain biasa agar BOM, WARIS, riwayat dan hasil tetap konsisten.
+        play(g, owner, [offer["card"]])
+    else:
+        clock(g)
+
+
+def auto_offer(g, p):
+    card = g["offer"]["card"]
+    if card is None:
+        action = "cancel_offer"
+    else:
+        # Waktu pemain habis bukan persetujuan. Bot hanya melihat tawaran
+        # dan kartunya sendiri, serta menerima kartu kecil yang bisa dibalas.
+        accepts = (
+            p >= g["humans"]
+            and card[1] < 20
+            and any(c % 54 >= card[1] for c in g["hands"][p])
+        )
+        action = "accept" if accepts else "reject"
+    offer_action(g, p, action, automatic=True)
+
+
+def play(g, p, moves, sign=None, propose=False):
     require(not g["done"] and g["turn"] == p, "Tunggu giliran Anda.")
+    require(not g.get("offer"), "Selesaikan penawaran terlebih dahulu.")
     require(not g.get("waris"), "Tentukan pembuka putaran berikutnya.")
     event = {"player": p, "round": g["round"], "moves": moves}
     hand = g["hands"][p]
-    bomb = False
+    if propose:
+        require(
+            moves
+            and not g["duel"]
+            and not g.get("reactions")
+            and len(hand) > len(moves),
+            "Mainkan kartu biasa dan sisakan kartu untuk ditawarkan.",
+        )
     if g.get("reactions") and not moves:
         g["reactions"].pop(0)
         event["label"] = "Lewati BOM"
-        advance(g, g["top"]["player"])
+        if not g["reactions"] and g["top"]["key"][0] >= 60:
+            resolve_bomb(g)
+        else:
+            advance(g, g["top"]["player"])
     elif g["duel"]:
         require(sign in (0, 1, 2) and not moves, "Pilih batu, gunting atau kertas.")
         # Simpan pilihan pertama di server sampai peserta kedua memilih.
@@ -187,25 +310,42 @@ def play(g, p, moves, sign=None):
         top = g["top"]
         key = validate(hand, moves, top, g["rules"])
         bomb = key[0] >= 60
+        if propose:
+            require(
+                not bomb and (not top or key != top["key"]),
+                "Tidak bisa menawar pada BOM atau kartu seri. Gunakan Mainkan.",
+            )
         require(
             not g.get("reactions") or bomb, "Setelah lewat hanya BOM yang diizinkan."
         )
-        event.update(label=NAMES[key[0]], key=key)
+
+        # Urutkan wajah yang dimainkan, termasuk nilai yang dipilih untuk Joker.
+        def sequence(move):
+            face = move[1]
+            return face - 52 if key[0] in (10, 40) and face >= 48 else face
+
+        event.update(label=NAMES[key[0]], key=key, moves=sorted(moves, key=sequence))
         for card, _ in moves:
             hand.remove(card)
         g["reactions"] = []
         if bomb:
             victim = top["player"]
+            if g.get("bombVictims"):
+                g["results"][g["bombVictims"][-1]] = "Korban BOM"
             g["results"][victim] = "Pecundang · BOM"
-            g["results"][p] = "Pemenang BOM"
+            g.setdefault("bombVictims", []).append(victim)
+            g["results"][p] = "BOM sementara"
             # Pelaku dan korban keluar. Kartu tersisa tidak masuk ringkasan kartu keluar.
             g["hands"][victim] = []
             hand.clear()
             if victim in g["finish"]:
                 g["finish"].remove(victim)
-            g["finish"].insert(0, p)
-            g["charity"] = True
             event["victim"] = victim
+            g["reactions"] = [
+                i
+                for i in cycle(g, p)
+                if hint(g["hands"][i], event, g["rules"], bomb_only=True)
+            ]
         else:
             if not hand:
                 g["finish"].append(p)
@@ -222,7 +362,12 @@ def play(g, p, moves, sign=None):
         g["leaders"] = g["leaders"] + [p] if top and key == top["key"] else [p]
         g["top"] = event
         if not g["done"]:
-            advance(g, p, bomb)
+            if bomb and not g["reactions"]:
+                resolve_bomb(g)
+            else:
+                advance(g, p)
+            if propose:
+                start_offer(g, p)
     g["history"].append(event)
     clock(g)
 
@@ -265,15 +410,74 @@ def hint(hand, top, rules, offset=0, bomb_only=False):
     return ordered[offset % len(ordered)][1]
 
 
+def prepare(g):
+    g.update(preparing=time.time() + 60, ready=[], deadline=None)
+
+
+def start_round_clock(g):
+    g.pop("preparing")
+    g.pop("ready")
+    clock(g)
+
+
+def ready(g, member):
+    require(g.get("preparing"), "Permainan sudah dimulai.")
+    if member not in g["ready"]:
+        g["ready"].append(member)
+    if len(g["ready"]) == (1 if g.get("local") else g["humans"]):
+        start_round_clock(g)
+
+
+def can_skip(g, p):
+    return bool(
+        g["top"]
+        and not g["done"]
+        and not g["duel"]
+        and not g.get("reactions")
+        and not g.get("offer")
+        and not g.get("waris")
+        and p != g["turn"]
+        and p not in g["leaders"] + g["skip"]
+        and g["hands"][p]
+    )
+
+
+def skip_early(g, p):
+    require(can_skip(g, p), "Belum bisa lewat atau sudah lewat.")
+    # Giliran dan batas waktu pemain yang sedang berpikir tetap sama.
+    g["skip"].append(p)
+    g["history"].append(
+        {
+            "player": p,
+            "round": g["round"],
+            "moves": [],
+            "label": "Lewat lebih awal",
+            "early": True,
+        }
+    )
+
+
 def auto_turn(g):
     if g["done"]:
         return False
+    if g.get("ballot"):
+        if time.time() >= g["ballot"]["until"]:
+            voting.resolve(g, False)
+            return True
+        return False
+    if g.get("preparing"):
+        if time.time() < g["preparing"]:
+            return False
+        start_round_clock(g)
+        return True
     p = g["turn"]
     if p < g["humans"] and (not g["deadline"] or time.time() < g["deadline"]):
         return False
     if time.time() - g["since"] < 0.65:
         return False
-    if g.get("waris"):
+    if g.get("offer"):
+        auto_offer(g, p)
+    elif g.get("waris"):
         inherit(g, p, g["waris"][0], automatic=True)
     elif g["duel"]:
         play(g, p, [], rng.randrange(3))
@@ -289,17 +493,31 @@ def auto_turn(g):
 
 
 def view(g, p, reveal=False):
+    hand = g["hands"][p] if not g.get("local") or (reveal and not g["done"]) else []
+    groups = g.get("groups", {}).get(str(p), {})
     return {
         **{
             k: v
             for k, v in g.items()
             if k
-            not in ("hands", "since", "rules", "secret_sign", "reactions", "history")
+            not in (
+                "hands",
+                "groups",
+                "since",
+                "rules",
+                "secret_sign",
+                "proposals",
+                "ballot",
+                "reactions",
+                "history",
+            )
         },
+        **voting.public(g, p),
         "excluded": g["rules"].get("excluded", []),
-        "hand": g["hands"][p]
-        if not g.get("local") or (reveal and not g["done"])
-        else [],
+        "hand": hand,
+        "groups": {str(c): groups[str(c)] for c in hand if str(c) in groups},
+        "skippable": [i for i in range(len(g["names"])) if can_skip(g, i)],
+        "offerMode": g["rules"].get("offer_mode", "auto"),
         "bombOnly": bool(g.get("reactions")),
         "me": p,
         "counts": list(map(len, g["hands"])),

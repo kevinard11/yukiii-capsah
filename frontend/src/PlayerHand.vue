@@ -1,18 +1,36 @@
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, ref, watch, onMounted, onUnmounted } from "vue";
 import { useTable } from "./store";
 import { insertCards, isJoker, label } from "./cards";
 import Card from "./PlayingCard.vue";
 const store = useTable();
-const emit = defineEmits<{ choose: [card: number] }>();
+const emit = defineEmits<{ choose: [card: number]; hide: [] }>();
 const mode = ref<"manual" | "rank" | "suit">("manual");
 const arranging = ref(false);
 const picked = ref<number[]>([]);
 const placing = ref(false);
 const dragging = ref<number[]>([]);
 const marker = ref<{ index: number; after: boolean }>();
-const cards = computed(() => {
-  const hand = store.game?.hand || [];
+
+const groups = computed(() => store.game?.groups ?? {});
+const decks = computed(() =>
+  [...new Set(Object.values(groups.value))].sort((a, b) => a - b),
+);
+const groupOf = (card: number) => groups.value[card] ?? 0;
+const hand = computed(() => store.game?.hand ?? []);
+const nextDeck = computed(() =>
+  Array.from({ length: 81 }, (_, i) => i + 1).find(
+    (n) => !decks.value.includes(n),
+  ),
+);
+async function separate(group: number) {
+  await store.send("group", { order: picked.value, group });
+  if (!store.error) {
+    clear();
+  }
+}
+const sortedHand = computed(() => {
+  const hand = store.game?.hand ?? [];
   if (mode.value === "manual") return hand;
   const key = (c: number) =>
     mode.value === "suit" && !isJoker(c)
@@ -20,6 +38,42 @@ const cards = computed(() => {
       : c % 54;
   return [...hand].sort((a, b) => key(a) - key(b));
 });
+// Setiap dek mempertahankan urutan manual saat mode sortir dimatikan.
+const piles = computed(() =>
+  [0, ...decks.value].map((id) => ({
+    id,
+    cards: sortedHand.value.filter((c) => groupOf(c) === id),
+  })),
+);
+// Tangan besar dibagi menjadi baris pendek agar sudut kartu tetap terbaca.
+const tray = ref<HTMLElement>();
+const width = ref(0);
+let observer: ResizeObserver;
+onMounted(() => {
+  observer = new ResizeObserver(([entry]) => {
+    width.value = Math.floor(entry.contentRect.width);
+  });
+  observer.observe(tray.value!);
+});
+onUnmounted(() => observer.disconnect());
+const compact = computed(
+  () =>
+    width.value > 0 &&
+    cards.value.length * 11 + piles.value.length * 25 > width.value,
+);
+const sections = computed(() => {
+  if (!compact.value) return piles.value;
+  const capacity = Math.max(1, Math.floor((width.value - 18) / 11));
+  return piles.value.flatMap((pile) => {
+    const lines = Math.max(1, Math.ceil(pile.cards.length / capacity));
+    const size = Math.ceil(pile.cards.length / lines);
+    return Array.from({ length: lines }, (_, i) => ({
+      id: pile.id,
+      cards: pile.cards.slice(i * size, (i + 1) * size),
+    }));
+  });
+});
+const cards = computed(() => piles.value.flatMap((p) => p.cards));
 const selection = computed(() =>
   arranging.value ? picked.value : store.selected.map(([c]) => c),
 );
@@ -33,27 +87,49 @@ function clear() {
   placing.value = false;
   endDrag();
 }
-watch(() => store.game?.version, clear);
+watch(
+  () => store.game?.version,
+  () => {
+    if (!store.game?.history.at(-1)?.early) clear();
+  },
+);
 
-function move(group: number[], gap: number) {
+function move(group: number[], gap: number, target = groupOf(group[0])) {
   if (!group.length || store.busy || mode.value !== "manual") return;
-  const order = insertCards(cards.value, group, gap);
+  // Sisipkan pada urutan fisik tanpa mengubah urutan kartu lain.
+  const next = cards.value[gap];
+  const anchor =
+    next !== undefined && groupOf(next) === target ? next : undefined;
+  const order = insertCards(
+    hand.value,
+    group,
+    anchor === undefined ? hand.value.length : hand.value.indexOf(anchor),
+  );
+  const changed = group.filter((c) => groupOf(c) !== target);
   clear();
-  if (order.some((c, i) => cards.value[i] !== c))
-    store.send("arrange", { order });
+  if (changed.length || order.some((c, i) => hand.value[i] !== c))
+    store.send("arrange", { order, regroup: changed, group: target });
 }
 function click(c: number, i: number) {
   if (!arranging.value) return emit("choose", c);
-  if (placing.value) return move(picked.value, i);
+  if (placing.value) return move(picked.value, i, groupOf(c));
   picked.value = picked.value.includes(c)
     ? picked.value.filter((id) => id !== c)
     : [...picked.value, c];
 }
 function drag(event: DragEvent, card: number) {
   dragging.value = selection.value.includes(card)
-    ? [...selection.value]
+    ? selection.value.filter((c) => cards.value.includes(c))
     : [card];
   event.dataTransfer?.setData("text/plain", "Capsah");
+}
+// Area kosong di luar kartu tetap menjadi tujuan, termasuk saat tangan
+// membungkus ke beberapa baris. Kedua tepi selalu merujuk ke ujung tangan.
+function edge(event: DragEvent) {
+  const box = (event.currentTarget as HTMLElement).getBoundingClientRect();
+  const after = event.clientX >= box.left + box.width / 2;
+  marker.value = { index: after ? cards.value.length - 1 : 0, after };
+  return after ? cards.value.length : 0;
 }
 function destination(event: DragEvent, index: number) {
   const box = (event.currentTarget as HTMLElement).getBoundingClientRect();
@@ -64,7 +140,10 @@ function destination(event: DragEvent, index: number) {
 </script>
 <template>
   <div class="row hand-menu">
-    <strong>Kartu · {{ cards.length }}</strong>
+    <strong>Kartu · {{ hand.length }}</strong>
+    <button v-if="hand.length" class="cover-hand" @click="emit('hide')">
+      Balik kartu
+    </button>
     <div>
       <button
         @click="
@@ -102,13 +181,6 @@ function destination(event: DragEvent, index: number) {
         depannya.
       </p>
       <button @click="placing = false">Ubah pilihan</button>
-      <button
-        class="gold"
-        :disabled="store.busy"
-        @click="move(picked, cards.length)"
-      >
-        Ke akhir
-      </button>
     </template>
     <template v-else>
       <p>
@@ -124,32 +196,89 @@ function destination(event: DragEvent, index: number) {
         Pindahkan ({{ picked.length }})
       </button>
     </template>
-  </div>
-  <div class="hand" :class="{ placing }">
     <button
-      v-for="(c, i) in cards"
-      :key="c"
-      :draggable="mode === 'manual' && !store.busy && !placing"
-      @dragstart="drag($event, c)"
-      @dragover.prevent="dragging.length && destination($event, i)"
-      @drop.prevent="
-        move(dragging, destination($event, i));
-        endDrag();
-      "
-      @dragend="endDrag"
-      :class="{
-        before: marker?.index === i && !marker.after,
-        after: marker?.index === i && marker.after,
-      }"
-      :aria-label="label(c) + ' dek ' + (1 + Math.floor(c / 54))"
-      :aria-pressed="selection.includes(c)"
-      @click="click(c, i)"
+      v-if="picked.length && nextDeck"
+      @click="separate(nextDeck)"
+      :disabled="store.busy"
     >
-      <Card
-        :face="store.selected.find((m) => m[0] === c)?.[1] ?? c"
-        :physical="c"
-      />
+      + Dek baru
     </button>
+    <select
+      v-if="picked.length && decks.length"
+      aria-label="Pindah ke dek"
+      :disabled="store.busy"
+      @change="separate(Number(($event.target as HTMLSelectElement).value))"
+    >
+      <option value="" disabled selected>Pindah ke…</option>
+      <option v-for="id in [0, ...decks]" :key="id" :value="id">
+        {{ id ? "Dek " + id : "Utama" }}
+      </option>
+    </select>
+    <div v-if="picked.length" class="edge-buttons">
+      <button :disabled="store.busy" @click="move(picked, 0)">← Ke awal</button>
+      <button :disabled="store.busy" @click="move(picked, cards.length)">
+        Ke akhir
+      </button>
+    </div>
+  </div>
+  <div
+    class="hand"
+    ref="tray"
+    :style="{ '--total': Math.max(1, cards.length), '--decks': piles.length }"
+    :class="{
+      compact,
+      placing,
+      dragging: dragging.length,
+      grouped: decks.length,
+    }"
+    @dragover.self.prevent="dragging.length && edge($event)"
+    @drop.self.prevent="
+      move(dragging, edge($event));
+      endDrag();
+    "
+  >
+    <span v-if="dragging.length" class="edge left" aria-hidden="true">←</span>
+    <span v-if="dragging.length" class="edge right" aria-hidden="true">→</span>
+    <div
+      v-for="(pile, idx) in sections"
+      :key="pile.id + '-' + idx"
+      class="hand-pile"
+      :data-deck="pile.id"
+      :style="{
+        '--gaps': Math.max(0, pile.cards.length - 1),
+        '--size': Math.max(1, pile.cards.length),
+      }"
+    >
+      <span class="pile-name" v-if="decks.length">{{
+        pile.id ? "Dek " + pile.id : "Utama"
+      }}</span>
+      <button
+        v-for="c in pile.cards"
+        :key="c"
+        :draggable="mode === 'manual' && !store.busy && !placing"
+        @dragstart="drag($event, c)"
+        @dragover.prevent="
+          dragging.length && destination($event, cards.indexOf(c))
+        "
+        @drop.prevent="
+          move(dragging, destination($event, cards.indexOf(c)), pile.id);
+          endDrag();
+        "
+        @dragend="endDrag"
+        :class="{
+          before: marker?.index === cards.indexOf(c) && !marker.after,
+          after: marker?.index === cards.indexOf(c) && marker.after,
+        }"
+        :aria-label="label(c) + ' dek ' + (1 + Math.floor(c / 54))"
+        :aria-pressed="selection.includes(c)"
+        @click="click(c, cards.indexOf(c))"
+      >
+        <Card
+          :face="store.selected.find((m) => m[0] === c)?.[1] ?? c"
+          :physical="c"
+        />
+      </button>
+    </div>
   </div>
 </template>
 <style scoped>
@@ -164,6 +293,30 @@ function destination(event: DragEvent, index: number) {
 .arrange-bar {
   text-align: center;
   margin-top: 10px;
+}
+.hand {
+  position: relative;
+}
+.edge {
+  position: absolute;
+  inset-block: 8px;
+  width: 18px;
+  display: grid;
+  place-items: center;
+  background: #f3cc8326;
+  color: var(--gold);
+  border: 1px dashed var(--gold);
+  border-radius: 8px;
+  pointer-events: none;
+}
+.edge.left {
+  left: 0;
+}
+.edge.right {
+  right: 0;
+}
+.edge-buttons button {
+  color: var(--gold);
 }
 .hand button {
   position: relative;

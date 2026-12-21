@@ -2,20 +2,50 @@ import { ref } from "vue";
 import { defineStore } from "pinia";
 import type { Move } from "./cards";
 export type Event = {
+  early?: boolean;
   player: number;
   round: number;
   moves: Move[];
   label: string;
   signs?: number[];
   winner?: number;
+  offered?: Move;
+  skipped?: number[];
 };
 type Summary = { code: string; result: string; names: string[]; done: boolean };
+export type ChatMessage = {
+  player: number;
+  text: string;
+  sticker: string;
+  time: number;
+};
+type Club = {
+  code: string;
+  title: string;
+  joined: boolean;
+  owner: boolean;
+  members: { name: string; score: number }[];
+  requests: { name: string; ticket: string }[];
+};
 type Game = {
+  clubTitle?: string;
+  removed?: boolean;
+  kickTargets: number[];
+  kickReason?: string;
+  vote?: { target: number; until: number; eligible: boolean };
+  bombVictims?: number[];
   code: string;
   lobby: boolean;
   local?: boolean;
   bombOnly?: boolean;
   waris?: number[];
+  offerMode: "auto" | "show";
+  offer?: {
+    owner: number;
+    card: Move | null;
+    pending: number[];
+    accepted: number[];
+  };
   owner: boolean;
   stopped?: boolean;
   excluded?: number[];
@@ -26,6 +56,12 @@ type Game = {
   turn: number;
   order: number[];
   hand: number[];
+  groups: Record<number, number>;
+  preparing?: number;
+  ready?: number[];
+  humans: number;
+  skippable: number[];
+  chat?: ChatMessage[];
   counts: number[];
   round: number;
   top?: Event;
@@ -42,6 +78,7 @@ type Game = {
 export const useTable = defineStore("table", () => {
   const game = ref<Game>(),
     profile = ref<{
+      clubs: Club[];
       guest: boolean;
       name: string;
       games: Summary[];
@@ -60,12 +97,38 @@ export const useTable = defineStore("table", () => {
   function update(g: Game) {
     const prev = game.value;
     if (prev && prev.code === g.code && prev.version > g.version) return;
-    if (prev?.version !== g.version || prev?.turn !== g.turn || g.done) {
-      selected.value = [];
-      hintIndex.value = 0;
-      previous = [];
-    } else if (g.local && !g.hand.length && prev?.hand.length)
+    const sameSeat = prev?.code === g.code && prev.me === g.me;
+    const events =
+      sameSeat && g.version > prev.version ? g.history.slice(prev.version) : [];
+    const handoff = g.local && events.some((e) => !e.early);
+    if (
+      sameSeat &&
+      !handoff &&
+      g.local &&
+      !g.done &&
+      !g.hand.length &&
+      prev.hand.length
+    ) {
       g.hand = prev.hand;
+      g.groups = prev.groups;
+    }
+    if (
+      !sameSeat ||
+      handoff ||
+      g.done ||
+      (prev.offer?.owner === g.me && !g.offer)
+    ) {
+      selected.value = [];
+      previous = [];
+      hintIndex.value = 0;
+    } else if (g.hand) {
+      // Aksi lawan tidak membatalkan pilihan manual, termasuk deklarasi Joker.
+      selected.value = selected.value.filter(([id]) => g.hand.includes(id));
+      if (events.length) {
+        previous = [];
+        hintIndex.value = 0;
+      }
+    }
     game.value = g;
   }
   function connect(code: string) {
@@ -114,6 +177,10 @@ export const useTable = defineStore("table", () => {
           typeof data.detail === "string"
             ? data.detail
             : "Periksa pengaturan permainan.";
+        return;
+      }
+      if (action.startsWith("club_") && profile.value) {
+        profile.value.clubs = data.clubs;
         return;
       }
       if (action === "list") {

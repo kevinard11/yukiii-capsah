@@ -25,6 +25,11 @@ def test_private_match(monkeypatch):
     code = lobby["code"]
     try:
         other = process(b, Action(action="join", code=code))
+        assert other["preparing"] and not other["deadline"]
+        process(a, Action(action="ready", code=code))
+        with pytest.raises(ValueError, match="persiapan"):
+            process(a, Action(action="play", code=code, version=0))
+        process(b, Action(action="ready", code=code))
         assert "hands" not in other and len(other["hand"]) == 1
         with pytest.raises(ValueError):
             process(("outsider", "C"), Action(action="read", code=code))
@@ -65,6 +70,7 @@ def test_handoff_and_stop(monkeypatch):
     )
     assert not start["hand"] and "hands" not in start
     code = start["code"]
+    process(guest, Action(action="ready", code=code))
     with pytest.raises(ValueError, match="Buka kartu"):
         process(guest, Action(action="hint", code=code, version=0))
     hand = process(guest, Action(action="open", code=code, version=0))["hand"]
@@ -103,6 +109,8 @@ def test_waris_room(monkeypatch):
     code = process(a, Action(action="room", rules=rules))["code"]
     process(b, Action(action="join", code=code))
     process(c, Action(action="join", code=code))
+    for member in (a, b, c):
+        process(member, Action(action="ready", code=code))
     card = process(a, Action(action="read", code=code))["hand"][0]
     process(a, Action(action="play", code=code, version=0, moves=[(card, card)]))
     process(b, Action(action="play", code=code, version=1))
@@ -115,3 +123,90 @@ def test_waris_room(monkeypatch):
     with pytest.raises(ValueError):
         process(a, choose)
     assert process(c, Action(action="read", code=code))["round"] == 2
+
+
+@pytest.mark.skipif(
+    not os.getenv("CAPSAH_TEST_DATABASE"), reason="Perlu PostgreSQL khusus uji"
+)
+def test_room_votes_are_private_and_versioned(monkeypatch):
+    monkeypatch.setenv("DATABASE_URL", os.environ["CAPSAH_TEST_DATABASE"])
+    from app.main import Action, Rules
+    from app.rooms import process
+
+    a, b, c = [(secrets.token_hex(), name) for name in ("Ari", "Beni", "Citra")]
+    rules = Rules(players=3, first=0, excluded=list(range(9, 54)), offer_mode="auto")
+    code = process(a, Action(action="room", rules=rules))["code"]
+    process(b, Action(action="join", code=code))
+    process(c, Action(action="join", code=code))
+    for member in (a, b, c):
+        process(member, Action(action="ready", code=code))
+
+    def act(user, action, version=-1, **kwargs):
+        return process(
+            user, Action(code=code, action=action, version=version, **kwargs)
+        )
+
+    low, middle, high = act(a, "read")["hand"]
+    act(a, "play_offer", 0, moves=[(high, high)])
+    with pytest.raises(ValueError):
+        act(b, "offer", 1, moves=[(low, low)])
+    act(a, "offer", 1, moves=[(low, low)])
+    snapshot = act(b, "read")
+    assert snapshot["offer"]["card"] == [low, low]
+    assert middle not in snapshot["hand"] and "hands" not in snapshot
+    with pytest.raises(ValueError):
+        act(b, "play", 2)
+    act(b, "accept", 2)
+    with pytest.raises(ValueError):
+        act(c, "accept", 2)
+    act(c, "accept", 3)
+    final = act(a, "read")
+    assert final["hand"] == [middle] and final["round"] == 2
+    assert final["turn"] == 1 and final["top"]["moves"] == [[low, low]]
+
+
+@pytest.mark.skipif(
+    not os.getenv("CAPSAH_TEST_DATABASE"), reason="Perlu PostgreSQL khusus uji"
+)
+def test_private_groups_and_chat(monkeypatch):
+    monkeypatch.setenv("DATABASE_URL", os.environ["CAPSAH_TEST_DATABASE"])
+    from app.main import Action, Rules
+    from app.rooms import process
+
+    a, b, c = [(secrets.token_hex(), n) for n in "ABC"]
+    code = process(a, Action(action="room", rules=Rules(players=3, first=0)))["code"]
+
+    def act(user, action, version=0, **fields):
+        return process(
+            user, Action(action=action, code=code, version=version, **fields)
+        )
+
+    act(b, "join")
+    act(c, "join")
+    card = act(a, "read")["hand"][0]
+    act(a, "group", order=[card], group=2)
+    assert act(a, "read")["groups"] == {str(card): 2}
+    assert act(b, "read")["groups"] == {}
+    with pytest.raises(ValueError):
+        act(b, "group", order=[card], group=1)
+    hand = act(a, "read")["hand"]
+    with pytest.raises(ValueError):
+        act(a, "arrange", order=hand[::-1], regroup=act(b, "read")["hand"], group=3)
+    assert act(a, "read")["hand"] == hand
+    moved = act(a, "arrange", order=hand[::-1], regroup=[card], group=3)
+    assert moved["groups"] == {str(card): 3} and moved["hand"] == hand[::-1]
+    act(b, "chat", message=" Halo ")
+    act(a, "chat", sticker="🔥")
+    snapshot = act(c, "read")
+    assert [(m["player"], m["text"], m["sticker"]) for m in snapshot["chat"]] == [
+        (1, "Halo", ""),
+        (0, "", "🔥"),
+    ]
+    assert snapshot["version"] == 0
+    with pytest.raises(ValueError):
+        act(c, "chat", message="  ")
+    for player in (a, b, c):
+        act(player, "ready")
+    assert not act(a, "play", moves=[(card, card)])["groups"]
+    assert act(c, "skip", 1, target=1)["skip"] == [2]
+    assert act(b, "play", 2)["round"] == 2

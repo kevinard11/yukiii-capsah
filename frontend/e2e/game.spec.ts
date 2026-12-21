@@ -12,6 +12,7 @@ test("Buka lobi, mainkan satu langkah dan lanjutkan", async ({ page }) => {
   });
   await board.locator("#first").selectOption({ index: 1 });
   await board.getByText("Main dengan bot").click();
+  await board.getByRole("button", { name: "Siap", exact: true }).click();
   await expect(board.locator(".hand button")).toHaveCount(13, {
     timeout: 5000,
   });
@@ -54,6 +55,7 @@ test("Editor dek di ponsel membagi 162 kartu untuk lima pemain", async ({
   await expect(board.locator(".discarded .red")).toContainText("Joker merah");
   await board.getByRole("button", { name: "Tutup", exact: true }).click();
   await board.getByText("Main dengan bot").click();
+  await board.getByRole("button", { name: "Siap", exact: true }).click();
   await expect(board.locator(".hand button")).toHaveCount(32);
   await board.getByText("Riwayat").click();
   await expect(board.locator(".discarded span")).toHaveText([

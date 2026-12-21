@@ -261,7 +261,120 @@ def test_waris_waits_for_duel():
     ],
 )
 def test_highest_discards(players, decks, excluded, expected):
-    g = create(dict(RULES, decks=decks, excluded=excluded), list(range(players)), players)
+    g = create(
+        dict(RULES, decks=decks, excluded=excluded), list(range(players)), players
+    )
     assert [min(c % 54, 52) for c in g["discarded"]] == expected
-    all_cards = g["discarded"] + excluded + [card for hand in g["hands"] for card in hand]
+    all_cards = (
+        g["discarded"] + excluded + [card for hand in g["hands"] for card in hand]
+    )
     assert sorted(all_cards) == list(range(decks * 54))
+
+
+def test_preparation_deadline(monkeypatch):
+    from app.engine import game
+
+    now = 100
+    monkeypatch.setattr(game.time, "time", lambda: now)
+    g = create({**RULES, "seconds": 15}, list("abcd"), 1)
+    game.prepare(g)
+    assert g["preparing"] == 160 and g["deadline"] is None
+    now = 159
+    assert not game.auto_turn(g)
+    now = 160
+    assert game.auto_turn(g) and not g.get("preparing")
+    assert g["deadline"] == 175 and not g["history"]
+
+
+def test_full_house_numeric_and_play_order():
+    assert classify([0, 1, 2, 8, 9]) > classify([1, 2, 3, 6, 7])
+    assert classify([4, 5, 6, 0, 1]) > classify([1, 2, 3, 48, 49])
+    g = create(RULES, list("abcd"), 4)
+    g["hands"][0] = [52, 1, 6, 11, 12, 18]
+    play(g, 0, [(12, 12), (11, 11), (52, 48), (1, 1), (6, 6)])
+    assert [f for _, f in g["top"]["moves"]] == [48, 1, 6, 11, 12]
+    assert g["history"][-1] == g["top"]
+
+
+def test_skip_before_turn_keeps_clock_and_resets_next_round():
+    from app.engine.game import skip_early
+
+    g = create({**RULES, "seconds": 15}, list("abcd"), 4)
+    g["hands"] = [[0, 1], [2, 3], [4, 5], [6, 7]]
+    with pytest.raises(ValueError):
+        skip_early(g, 2)
+    play(g, 0, [(0, 0)])
+    deadline = g["deadline"]
+    skip_early(g, 2)
+    assert g["deadline"] == deadline and g["turn"] == 1
+    for p in (0, 1, 2):
+        with pytest.raises(ValueError):
+            skip_early(g, p)
+    play(g, 1, [])
+    assert g["turn"] == 3
+    play(g, 3, [])
+    assert not g["skip"] and g["round"] == 2
+
+
+def test_bomb_preserves_three_previous_winners():
+    g = create({**RULES, "players": 7, "no_two": False}, list("abcdefg"), 7)
+    g.update(hands=[[], [], [], [48], [4, 5, 6, 7], [8], [9]], finish=[0, 1, 2], turn=3)
+    play(g, 3, [(48, 48)])
+    play(g, 4, [(c, c) for c in (7, 6, 5, 4)])
+    assert g["finish"] == [0, 1, 2, 4] and g["turn"] == 5 and g["charity"]
+    assert g["results"][3] == "Pecundang · BOM"
+
+
+def test_chained_bombs_and_inheritance():
+    from app.clubs import points_for
+    from app.engine.game import inherit
+
+    g = create(dict(RULES, players=7, waris=True), list("abcdefg"), 7)
+    g.update(
+        hands=[[], [48, 49], [0, 1, 2, 3], [4, 5, 6, 7], [8, 9, 10, 11], [12], [13]],
+        finish=[0],
+        turn=1,
+    )
+    play(g, 1, [(48, 48)])
+    for seat in (2, 3, 4):
+        assert g["finish"] == [0] and not g.get("waris")
+        play(g, seat, [(c, c) for c in g["hands"][seat]])
+    assert g["bombVictims"] == [1, 2, 3] and g["finish"] == [0, 4]
+    assert g["turn"] == 4 and g["waris"] == [5, 6]
+    inherit(g, 4, 6)
+    play(g, 6, [(13, 13)])
+    assert g["done"] and g["finish"] == [0, 4, 6]
+    assert [points_for(g, p) for p in range(7)] == [4, 0, 0, -1, 2, 0, 0]
+
+
+def test_strictly_higher_bomb_and_decline():
+    g = create(RULES, list("abcd"), 4)
+    g["hands"] = [[48, 49], [4, 5, 6, 7], [0, 1, 2, 3, 8, 9, 10, 11], [12]]
+    play(g, 0, [(48, 48)])
+    play(g, 1, [(c, c) for c in range(4, 8)])
+    assert g["turn"] == 2 and view(g, 2)["bombOnly"]
+    with pytest.raises(ValueError, match="lebih besar"):
+        play(g, 2, [(c, c) for c in range(4)])
+    with pytest.raises(ValueError, match="lebih besar"):
+        validate([58, 59, 60, 61], [(c + 54, c) for c in range(4, 8)], g["top"], RULES)
+    royal = [31, 35, 39, 43, 47]
+    assert validate(royal, [(c, c) for c in royal], g["top"], RULES)[0] == 70
+    play(g, 2, [])
+    assert g["finish"] == [1] and g["turn"] == 2 and not g.get("waris")
+
+
+def test_vote_timeout_and_privacy():
+    from app.engine import voting
+    from app.engine.game import auto_turn
+
+    g = create(dict(RULES, seconds=30), list("abcd"), 4)
+    voting.propose(g, 0, 2)
+    assert not g["deadline"] and not auto_turn(g)
+    assert not voting.cast(g, 1, True)
+    for p in range(4):
+        snapshot = view(g, p)
+        assert not {"proposals", "ballot", "pending"} & snapshot.keys()
+        assert set(snapshot["vote"]) == {"target", "until", "eligible"}
+    g["ballot"]["until"] = 0
+    assert auto_turn(g) and g["deadline"] and g["hands"][2]
+    assert 2 not in voting.targets(g, 0) and 2 in voting.targets(g, 1)

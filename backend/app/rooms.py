@@ -2,17 +2,36 @@
 
 import os
 import secrets
+import time
 
 from sqlalchemy import bindparam, create_engine, text
 from sqlalchemy.dialects.postgresql import JSONB
 
-from .engine.cards import require
-from .engine.game import auto_turn, create, hint, inherit, play, view
+from . import clubs
+from .engine import voting
+from .engine.cards import classify, require
+from .engine.game import (
+    auto_turn,
+    create,
+    hint,
+    inherit,
+    offer_action,
+    play,
+    prepare,
+    ready,
+    skip_early,
+    view,
+    vote_kick,
+)
 
 db = create_engine(
     os.environ["DATABASE_URL"], pool_size=4, max_overflow=2, pool_pre_ping=True
 )
 bots = ["Nara", "Bima", "Sora", "Luna", "Rio", "Ayu", "Jati", "Awan", "Mika"]
+
+
+OFFER_ACTIONS = {"offer", "cancel_offer", "accept", "reject"}
+TURN_ACTIONS = OFFER_ACTIONS | {"play", "play_offer", "hint", "inherit"}
 
 
 def save(conn, code, members, state):
@@ -34,7 +53,7 @@ def leaderboard(conn):
                      ELSE state->'finish'->>0=(seat-1)::text END AS won
             FROM rooms CROSS JOIN LATERAL jsonb_array_elements_text(members)
               WITH ORDINALITY AS seats(member,seat)
-            WHERE jsonb_array_length(members)>1 AND state->>'done'='true' AND state->>'stopped' IS DISTINCT FROM 'true'
+            WHERE jsonb_array_length(members)>1 AND NOT (state ? 'club') AND state->>'done'='true' AND state->>'stopped' IS DISTINCT FROM 'true'
         )
         SELECT (array_agg(name ORDER BY updated_at DESC))[1], count(*), count(*) FILTER (WHERE won)
         FROM results GROUP BY member ORDER BY 3 DESC,2 DESC LIMIT 10
@@ -47,6 +66,9 @@ def process(user, a):
     uid, name = user
     guest = uid.startswith("guest-")
     with db.begin() as conn:
+        if a.action in clubs.ACTIONS:
+            clubs.manage(conn, user, a)
+            return {"clubs": clubs.clubs_for(conn, uid)}
         if a.action == "list":
             rows = conn.execute(
                 text("""SELECT code,state->>'done',state->'results',members,state->'names'
@@ -67,6 +89,7 @@ def process(user, a):
                 "name": name,
                 "guest": guest,
                 "games": games,
+                "clubs": [] if guest else clubs.clubs_for(conn, uid),
                 "ranking": [] if guest else leaderboard(conn),
             }
         code = a.code
@@ -97,6 +120,10 @@ def process(user, a):
                 state = create(rules, names, 1)
             if lobby:
                 state = {"lobby": True, "names": [name], "rules": rules}
+                if a.club:
+                    state.update(
+                        club=a.club, clubTitle=clubs.membership(conn, a.club, uid)
+                    )
             dirty = True
         else:
             row = conn.execute(
@@ -110,17 +137,33 @@ def process(user, a):
                     not guest and state.get("lobby"),
                     "Meja tertutup atau sesi berakhir.",
                 )
+                if state.get("club"):
+                    clubs.membership(conn, state["club"], uid)
                 members.append(uid)
                 state["names"].append(name)
                 if len(members) == state["rules"]["players"]:
-                    state = create(state["rules"], state["names"], len(members))
+                    game = create(state["rules"], state["names"], len(members))
+                    if state.get("club"):
+                        game.update(club=state["club"], clubTitle=state["clubTitle"])
+                    state = game
                 dirty = True
             require(uid in members, "Sesi berakhir. Silakan masuk kembali.")
         seat = members.index(uid)
-        owner = seat == 0 and not guest and not state.get("local")
+        owner = seat == state.get("host", 0) and not guest and not state.get("local")
+        if seat in state.get("kicked", []):
+            require(a.action in ("read", "join"), "Anda sudah dikeluarkan.")
+            return {
+                "code": code,
+                "done": True,
+                "removed": True,
+                "history": [],
+                "hand": [],
+                "names": [],
+                "version": len(state["history"]),
+            }
         if a.action == "stop":
             require(
-                owner and not state.get("done"),
+                owner and not state.get("done") and not state.get("ballot"),
                 "Hanya pemilik dapat menghentikan permainan aktif.",
             )
             state.update(
@@ -141,47 +184,136 @@ def process(user, a):
         elif state.get("lobby"):
             data = {
                 "lobby": True,
+                "clubTitle": state.get("clubTitle"),
                 "names": state["names"],
                 "players": state["rules"]["players"],
             }
         else:
-            if not dirty:
-                dirty = auto_turn(state)
+            if dirty:
+                prepare(state)
+            else:
+                # Meja lama masih menyimpan pembanding full house tiga elemen.
+                top = state["top"]
+                if top and top["key"][0] == 30 and len(top["key"]) == 3:
+                    top["key"] = classify([face for _, face in top["moves"]])
+                dirty = a.action != "chat" and auto_turn(state)
             if state.get("local"):
                 seat = state["turn"]
+            reveal = False
             if not dirty:
+                if state.get("ballot"):
+                    require(
+                        a.action in ("vote", "read", "join"), "Tunggu voting selesai."
+                    )
+                if a.action in ("kick", "vote"):
+                    require(a.version == len(state["history"]), "Giliran berubah.")
+                    if a.action == "kick":
+                        voting.propose(state, seat, a.target)
+                    else:
+                        vote_kick(state, seat, a.agree)
+                    dirty = True
+                if a.action == "ready":
+                    ready(state, members.index(uid))
+                    dirty = True
+                if a.action == "chat":
+                    message = a.message.strip()
+                    require(
+                        not state["done"] and bool(message) != bool(a.sticker),
+                        "Kirim teks atau satu stiker.",
+                    )
+                    messages = state.setdefault("chat", [])
+                    now = time.time()
+                    require(
+                        not any(
+                            m["player"] == seat and now - m["time"] < 0.6
+                            for m in messages
+                        ),
+                        "Tunggu sebentar sebelum mengirim lagi.",
+                    )
+                    messages.append(
+                        {
+                            "player": seat,
+                            "text": message,
+                            "sticker": a.sticker,
+                            "time": now,
+                        }
+                    )
+                    state["chat"] = messages[-40:]
+                    dirty = True
+                if a.action == "skip":
+                    target = a.target if state.get("local") else seat
+                    require(
+                        target is not None
+                        and target < len(state["names"])
+                        and a.version == len(state["history"]),
+                        "Periksa giliran.",
+                    )
+                    skip_early(state, target)
+                    if state.get("local") and state.get("opened_version") == a.version:
+                        state["opened_version"] += 1
+                    dirty = True
                 if a.action == "open":
                     require(
                         state.get("local") and a.version == len(state["history"]),
                         "Giliran berubah.",
                     )
                     state["opened_version"] = a.version
+                    reveal = True
                     dirty = True
-                if state.get("local") and a.action in ("arrange", "hint", "play", "inherit"):
+                if state.get("local") and a.action in TURN_ACTIONS | {
+                    "arrange",
+                    "group",
+                }:
                     require(
                         state.get("opened_version") == len(state["history"]),
                         "Buka kartu terlebih dahulu.",
                     )
-                if a.action == "arrange":
+                if a.action in {"arrange", "group"}:
+                    hand = state["hands"][seat]
+                    moved = a.order if a.action == "group" else a.regroup
                     require(
                         not state["done"]
                         and a.version == len(state["history"])
-                        and sorted(a.order) == sorted(state["hands"][seat]),
-                        "Susunan kartu tidak cocok.",
+                        and a.order
+                        and set(moved) <= set(hand),
+                        "Periksa kartu yang dipisahkan.",
                     )
-                    state["hands"][seat] = a.order
+                    if a.action == "arrange":
+                        require(
+                            sorted(a.order) == sorted(hand),
+                            "Susunan kartu tidak cocok.",
+                        )
+                        state["hands"][seat] = a.order
+                    # Pindah dek dan ubah urutan dalam transaksi yang sama.
+                    if moved:
+                        groups = state.setdefault("groups", {}).setdefault(
+                            str(seat), {}
+                        )
+                        for card in moved:
+                            if a.group:
+                                groups[str(card)] = a.group
+                            else:
+                                groups.pop(str(card), None)
+                    reveal = True
                     dirty = True
-                if a.action in ("play", "hint", "inherit"):
+                if a.action in TURN_ACTIONS:
+                    require(not state.get("preparing"), "Masih dalam persiapan.")
                     require(
                         not state["done"]
                         and a.version == len(state["history"])
                         and state["turn"] == seat,
                         "Giliran sudah berubah.",
                     )
-                    if a.action == "inherit":
+                    if a.action in OFFER_ACTIONS:
+                        offer_action(state, seat, a.action, a.moves)
+                    elif state.get("offer"):
+                        raise ValueError("Selesaikan penawaran terlebih dahulu.")
+                    elif a.action == "inherit":
                         inherit(state, seat, a.target)
                     elif a.action == "hint":
-                        require(not state.get("waris"), "Pilih pembuka putaran berikutnya.")
+                        require(
+                            not state.get("waris"), "Pilih pembuka putaran berikutnya."
+                        )
                         return {
                             "hint": hint(
                                 state["hands"][seat],
@@ -192,16 +324,29 @@ def process(user, a):
                             )
                         }
                     else:
-                        play(state, seat, a.moves, a.sign)
+                        play(
+                            state,
+                            seat,
+                            a.moves,
+                            a.sign,
+                            propose=a.action == "play_offer",
+                        )
+                        # Penawar masih memegang perangkat sampai kartu tawaran dikirim.
+                        if (
+                            state.get("local")
+                            and state.get("offer")
+                            and state["turn"] == seat
+                        ):
+                            state["opened_version"] = len(state["history"])
+                            reveal = True
                     dirty = True
             if state.get("local"):
                 seat = state["turn"]
-            data = view(
-                state,
-                seat,
-                reveal=a.action in ("open", "arrange")
-                and a.version == len(state["history"]),
+            data = view(state, seat, reveal=reveal)
+            owner = (
+                seat == state.get("host", 0) and not guest and not state.get("local")
             )
         if dirty:
+            clubs.award(conn, state, members)
             save(conn, code, members, state)
         return dict(code=code, owner=owner, **data)
