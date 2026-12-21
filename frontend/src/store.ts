@@ -13,7 +13,13 @@ export type Event = {
   skipped?: number[];
   autoSkipped?: number[];
 };
-type Summary = { code: string; result: string; names: string[]; done: boolean };
+type Summary = {
+  clubTitle?: string | null;
+  code: string;
+  result: string;
+  names: string[];
+  done: boolean;
+};
 export type ChatMessage = {
   player: number;
   text: string;

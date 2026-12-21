@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import RulesGuide from "./RulesGuide.vue";
 import ClubPanel from "./ClubPanel.vue";
 import SeatChat from "./SeatChat.vue";
 import TableChat from "./TableChat.vue";
@@ -13,13 +14,42 @@ import { isJoker, suits, ranks, label } from "./cards";
 const store = useTable();
 const { game: g, profile, busy, error, selected } = storeToRefs(store);
 const { send, home } = store;
-const club = ref("");
+const groupRoute = ref(location.hash === "#grup");
+const inGroups = computed(
+  () => groupRoute.value && profile.value && !profile.value.guest,
+);
+const creating = ref<{ code: string; title: string }>();
+const recent = computed(
+  () => profile.value?.games.filter((item) => !item.clubTitle) ?? [],
+);
+function openGroups() {
+  location.hash = "grup";
+}
+function syncRoute() {
+  groupRoute.value = location.hash === "#grup";
+  creating.value = undefined;
+  panel.value = "";
+  if (g.value && !groupRoute.value) home();
+  window.scrollTo(0, 0);
+}
+onMounted(() => window.addEventListener("hashchange", syncRoute));
+onUnmounted(() => window.removeEventListener("hashchange", syncRoute));
+function back() {
+  if (g.value) home();
+  else if (creating.value) creating.value = undefined;
+  else location.hash = "";
+  window.scrollTo(0, 0);
+}
+function configureGroup(group: { code: string; title: string }) {
+  creating.value = group;
+  window.scrollTo(0, 0);
+}
 const hidden = ref(false);
 watch(
   () => g.value?.code,
   () => {
     hidden.value = false;
-    club.value = "";
+    if (g.value) creating.value = undefined;
   },
 );
 watch(
@@ -141,9 +171,9 @@ watch(
   },
 );
 watch(
-  () => g.value?.history.length,
+  () => g.value?.history?.length,
   (v, old) => {
-    const event = g.value?.history.at(-1);
+    const event = g.value?.history?.at(-1);
     if (old !== undefined && v !== old && event?.moves.length) {
       flight.value = event;
       clearTimeout(flightTimer);
@@ -233,9 +263,9 @@ function choose(c: number) {
     } else selected.value.push([c, c % 54]);
   }
 }
-function start(action: string, roomClub = club.value) {
+function start(action: string) {
   send(action, {
-    club: action === "room" ? roomClub : "",
+    club: action === "room" ? (creating.value?.code ?? "") : "",
     names: action === "local" ? names.value : [],
     rules: {
       ...rules,
@@ -262,15 +292,22 @@ onUnmounted(() => clearInterval(clock));
         Stop
       </button>
       <button @click="panel = 'Aturan'">ⓘ Aturan</button
-      ><button v-if="g" @click="home">← Lobi</button
+      ><button v-if="g || inGroups" @click="back">
+        ← {{ inGroups && (g || creating) ? "Grup" : "Lobi" }}</button
       ><span v-else class="user">{{
         profile?.guest ? "Tamu" : profile?.name
       }}</span>
     </nav>
   </header>
   <main>
-    <section v-if="!g" class="lobby">
-      <div class="intro">
+    <ClubPanel v-if="!g && inGroups && !creating" @create="configureGroup" />
+    <section v-else-if="!g" class="lobby">
+      <div v-if="creating" class="intro group-intro">
+        <div class="eyebrow">♣ &nbsp; RUANG GRUP</div>
+        <h1>{{ creating.title }}</h1>
+        <p>Hanya anggota grup ini yang bisa bergabung.</p>
+      </div>
+      <div v-else class="intro">
         <div class="eyebrow">◆ &nbsp; MEJA KLASIK &nbsp; ◆</div>
         <h1><i>Capsah</i></h1>
         <p>
@@ -287,6 +324,14 @@ onUnmounted(() => clearInterval(clock));
         </div>
       </div>
       <div class="setup">
+        <button
+          v-if="!creating && profile && !profile.guest"
+          class="group-link full"
+          aria-label="Grup"
+          @click="openGroups"
+        >
+          <span>♣ &nbsp; Grup</span><small>Ruang &amp; peringkat →</small>
+        </button>
         <div class="row">
           <h2>Atur meja</h2>
           <button class="link" @click="panel = 'Editor dek'">Edit dek ↗</button>
@@ -306,7 +351,7 @@ onUnmounted(() => clearInterval(clock));
             {{ n + 1 }}
           </button>
         </div>
-        <div class="pair">
+        <div :class="{ pair: !creating }">
           <div>
             <label>Jumlah dek</label>
             <div class="tabs">
@@ -320,7 +365,7 @@ onUnmounted(() => clearInterval(clock));
               </button>
             </div>
           </div>
-          <div>
+          <div v-if="!creating">
             <label for="level">Level bot</label
             ><select id="level" v-model="rules.level">
               <option value="easy">Mudah</option>
@@ -425,20 +470,6 @@ onUnmounted(() => clearInterval(clock));
               : "tersisa"
           }}
         </p>
-        <button
-          class="gold full"
-          :disabled="busy || !valid || !profile"
-          @click="start('new')"
-        >
-          Main dengan bot &nbsp; →
-        </button>
-        <button
-          class="full"
-          @click="panel = 'Satu perangkat'"
-          :disabled="busy || !valid || !profile"
-        >
-          Main bergantian · {{ rules.players }} pemain
-        </button>
         <p v-if="!valid">
           {{
             !hasThree && rules.first === -1
@@ -446,66 +477,88 @@ onUnmounted(() => clearInterval(clock));
               : "Sesuaikan kartu melalui Edit dek."
           }}
         </p>
-        <template v-if="profile && !profile.guest"
-          ><ClubPanel
-            v-model="club"
-            :valid="valid"
-            @create="start('room', $event)"
-          />
-          <div class="row">
-            <button :disabled="!valid" @click="start('room')">Buat ruang</button
-            ><input
-              placeholder="Kode ruang"
-              v-model="code"
-              maxlength="10"
-            /><button
+        <template v-if="creating">
+          <button
+            class="gold full"
+            :disabled="busy || !valid"
+            @click="start('room')"
+          >
+            Buka ruang grup
+          </button>
+          <button class="full" @click="back" :disabled="busy">Batal</button>
+        </template>
+        <template v-else>
+          <button
+            class="gold full"
+            :disabled="busy || !valid || !profile"
+            @click="start('new')"
+          >
+            Main dengan bot &nbsp; →
+          </button>
+          <button
+            class="full"
+            @click="panel = 'Satu perangkat'"
+            :disabled="busy || !valid || !profile"
+          >
+            Main bergantian · {{ rules.players }} pemain
+          </button>
+          <div v-if="profile && !profile.guest" class="row">
+            <button :disabled="busy || !valid" @click="start('room')">
+              Buat ruang
+            </button>
+            <input placeholder="Kode ruang" v-model="code" maxlength="10" />
+            <button
+              :disabled="busy"
               @click="send('join', { code: code.trim().toUpperCase() })"
             >
               Gabung
             </button>
-          </div></template
-        >
-        <details v-if="profile && !profile.guest">
-          <summary>Statistik & klasemen</summary>
-          <p>
-            {{ profile.games.filter((x) => x.done).length }} selesai dari
-            {{ profile.games.length }} permainan terakhir.
-          </p>
-          <h3>Multiplayer · 10 teratas</h3>
-          <p v-if="!profile.ranking.length">Belum ada pertandingan selesai.</p>
-          <p v-for="(player, i) in profile.ranking" :key="i">
-            {{ i + 1 }}. {{ player.name }} · {{ player.wins }} menang /
-            {{ player.games }} main
-          </p>
-        </details>
-        <details v-if="profile?.games.length">
-          <summary>Permainan terakhir</summary>
-          <button
-            class="full"
-            v-for="item in profile.games"
-            :key="item.code"
-            @click="send('read', { code: item.code })"
-          >
-            {{ item.names.join(" · ") }} —
-            {{ item.result || (item.done ? "Hasil" : "Lanjut") }}
-          </button>
-        </details>
+          </div>
+          <details v-if="profile && !profile.guest">
+            <summary>Statistik & klasemen</summary>
+            <p>
+              {{ recent.filter((x) => x.done).length }} selesai dari
+              {{ recent.length }} permainan terakhir.
+            </p>
+            <h3>Multiplayer · 10 teratas</h3>
+            <p v-if="!profile.ranking.length">
+              Belum ada pertandingan selesai.
+            </p>
+            <p v-for="(player, i) in profile.ranking" :key="i">
+              {{ i + 1 }}. {{ player.name }} · {{ player.wins }} menang /
+              {{ player.games }} main
+            </p>
+          </details>
+          <details v-if="recent.length">
+            <summary>Permainan terakhir</summary>
+            <button
+              class="full"
+              v-for="item in recent"
+              :key="item.code"
+              @click="send('read', { code: item.code })"
+            >
+              {{ item.names.join(" · ") }} —
+              {{ item.result || (item.done ? "Hasil" : "Lanjut") }}
+            </button>
+          </details>
+        </template>
       </div>
     </section>
     <section v-else-if="g.removed" class="setup waiting">
       <h2>Anda dikeluarkan melalui voting</h2>
       <p>Hasil pertandingan Anda tercatat kalah.</p>
-      <button @click="home">Kembali ke lobi</button>
+      <button @click="back">Kembali ke {{ inGroups ? "grup" : "lobi" }}</button>
     </section>
     <section v-else-if="g.stopped" class="setup waiting">
       <h2>Permainan dihentikan pemilik</h2>
-      <button @click="home">Kembali ke lobi</button>
+      <button @click="back">Kembali ke {{ inGroups ? "grup" : "lobi" }}</button>
     </section>
     <section v-else-if="g.lobby" class="setup waiting">
       <h2>Menunggu pemain</h2>
       <p v-if="g.clubTitle">Khusus anggota {{ g.clubTitle }}</p>
       <p v-if="g.clubTitle">
-        Anggota bisa langsung bergabung dari Grup saya. Kode ruang opsional.
+        Anggota bisa memilih meja ini di Grup saya lalu menekan Gabung tanpa
+        mengetik kode.
       </p>
       <p v-else>Bagikan kode ruang ini</p>
       <h2>{{ g.code }}</h2>
@@ -634,7 +687,9 @@ onUnmounted(() => clearInterval(clock));
           <p v-for="p in standings" :key="p">
             {{ place(p) }} · {{ g.names[p] }}
           </p>
-          <button class="gold" @click="home">Kembali ke lobi</button>
+          <button class="gold" @click="back">
+            Kembali ke {{ inGroups ? "grup" : "lobi" }}
+          </button>
         </div>
         <template v-else>
           <div v-if="g.preparing" class="preparation">
@@ -924,7 +979,12 @@ onUnmounted(() => clearInterval(clock));
       {{ profile ? "Tutup" : "Coba lagi" }}
     </button>
   </aside>
-  <div v-if="panel" class="overlay" @click.self="panel = ''">
+  <RulesGuide
+    v-if="panel === 'Aturan'"
+    :playing="!!g && !g.done && !g.lobby"
+    @close="panel = ''"
+  />
+  <div v-else-if="panel" class="overlay" @click.self="panel = ''">
     <section class="setup modal" role="dialog" aria-modal="true">
       <div class="row">
         <h2>{{ panel }}</h2>
@@ -1051,79 +1111,6 @@ onUnmounted(() => clearInterval(clock));
         >
           Gunakan {{ label(face) }}
         </button></template
-      >
-      <template v-if="panel === 'Aturan'"
-        ><h3>Urutan kartu</h3>
-        <p>
-          3 sampai A, lalu 2. Jika sama, ♦ &lt; ♣ &lt; ♥ &lt; ♠. Pilih nilai
-          joker sebelum bermain.
-        </p>
-        <h3>Kombinasi</h3>
-        <p>
-          Balas dengan jumlah yang sama. Mainkan satuan, pasangan, tiga sejenis
-          atau lima kartu. Urutan lima kartu dari rendah ke tinggi adalah
-          straight, flush, full house, straight flush, lalu empat sejenis + satu
-          kartu. Dalam straight, 2 hanya boleh di awal. Full house membandingkan
-          angka triple, angka pair, lalu simbol triple dan pair.
-        </p>
-        <h3>Suit</h3>
-        <p>
-          Jika nilai tertinggi seri, pemain lain masih bisa menaikkan nilai.
-          Suit hanya menentukan pembuka berikutnya jika semua penantang sudah
-          lewat dan nilai tertinggi tetap seri.
-        </p>
-        <h3>Penawaran</h3>
-        <p>
-          Pilih kartu, tekan Main &amp; tawarkan, lalu pilih satu kartu lain.
-          Semua lawan yang masih memegang kartu dan belum lewat harus setuju
-          agar penawar menang putaran. Satu penolakan mengembalikan urutan
-          giliran tanpa melewatkan siapa pun. Penawaran tidak berlaku untuk BOM,
-          seri, atau kartu terakhir.
-        </p>
-        <h3>WARIS</h3>
-        <p>
-          Aktifkan sebelum bermain. Jika kartu terakhir tidak dikalahkan,
-          pemenang menunjuk satu pemain yang masih memegang kartu, termasuk yang
-          lewat. Bot atau waktu habis mengikuti urutan meja. Pemenang BOM
-          terakhir juga dapat memilih pembuka jika WARIS aktif dan ada putaran
-          lanjutan.
-        </p>
-        <h3>Lewat dan BOM</h3>
-        <p>
-          Saat persiapan, gunakan Susun untuk memilih kartu dan membuat dek
-          pribadi. Permainan dimulai setelah 60 detik atau semua siap. Ketuk
-          tumpukan lawan untuk melihat jumlah kartu tertutup. Tanda ⚠ muncul
-          saat tersisa enam kartu atau kurang.
-        </p>
-        <p>
-          Jika kartu Anda kurang dari jumlah kartu yang dimainkan (pair, triple,
-          atau lima kartu), Anda otomatis lewat dan tidak ikut memilih
-          penawaran. Setelah ada kartu di meja, Anda boleh lewat sebelum
-          giliran. Pada perangkat bersama, pilih kursi pemain yang ingin lewat.
-          Tombol Pilih BOM hanya muncul pada giliran Anda jika kombinasi
-          tersedia. Setelah lewat, hanya BOM yang bisa dimainkan. Kalahkan
-          single 2 dengan empat simbol satu angka atau royal flush. Untuk
-          menimpa BOM, mainkan BOM yang lebih besar. Royal flush mengalahkan
-          empat simbol. Pemenang BOM terakhir mendapat peringkat setelah
-          pemenang sebelumnya. Korban terakhir di posisi terbawah. Pemain
-          tersisa lanjut Charity.
-        </p>
-        <h3>Privasi dan voting</h3>
-        <p>
-          Balik kartu menyembunyikan tangan tanpa menghapus pilihan. Tekan Buka
-          kartu untuk melihatnya kembali. Pada meja akun dengan minimal tiga
-          pemain aktif, pilih Kick lalu nama lawan. Anda hanya bisa mengusulkan
-          setiap lawan sekali. Satu penolakan atau waktu habis membatalkan
-          voting. Pilihan tiap orang dirahasiakan.
-        </p>
-        <h3>Grup</h3>
-        <p>
-          Buka Grup saya di lobi untuk membuat grup atau meminta masuk. Pemilik
-          menyetujui permintaan. Pilih grup pada Ruang baru sebelum membuat
-          meja. Juara pertama mendapat 4 poin, kedua 2, sisanya 0 dan pecundang
-          −1. Dalam rangkaian BOM, hanya korban terakhir yang kehilangan satu
-          poin.
-        </p></template
       >
       <RoundHistory
         v-if="panel === 'Riwayat' && g"
