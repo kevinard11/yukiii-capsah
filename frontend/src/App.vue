@@ -73,6 +73,7 @@ const rules = reactive({
   seconds: 0,
   level: "medium",
   auto: true,
+  random_discard: false,
 });
 const excluded = ref<number[]>([]),
   panel = ref(""),
@@ -119,6 +120,7 @@ const named = computed(
     names.value.every(Boolean) &&
     new Set(names.value.map((n) => n.toLowerCase())).size === rules.players,
 );
+const voter = ref<number>();
 const opened = ref(-1);
 const covered = computed(() => {
   const game = g.value;
@@ -132,9 +134,15 @@ const flight = ref<PlayEvent>();
 let flightTimer: number;
 watch(
   () => g.value?.version,
-  (v, old) => {
+  () => {
     opened.value = -1;
+    voter.value = undefined;
     if (panel.value === "Joker") panel.value = "";
+  },
+);
+watch(
+  () => g.value?.history.length,
+  (v, old) => {
     const event = g.value?.history.at(-1);
     if (old !== undefined && v !== old && event?.moves.length) {
       flight.value = event;
@@ -145,7 +153,7 @@ watch(
 );
 async function reveal() {
   const version = g.value?.version;
-  await send("open");
+  await send("open", { target: voter.value });
   if (version !== undefined && version === g.value?.version && !error.value)
     opened.value = version;
 }
@@ -166,6 +174,16 @@ function position(p: number) {
     "--dy": y + "cqh",
   };
 }
+// Urutkan nomor kursi untuk hasil saja. Posisi pemain di meja tetap sama.
+const standings = computed(() => {
+  const game = g.value;
+  if (!game?.done) return [];
+  const victims = game.bombVictims ?? [];
+  const remaining = game.names
+    .map((_, p) => p)
+    .filter((p) => !game.finish.includes(p) && !victims.includes(p));
+  return [...game.finish, ...remaining, ...victims];
+});
 function place(p: number) {
   const game = g.value!;
   const victims = game.bombVictims ?? [];
@@ -176,8 +194,15 @@ function place(p: number) {
       " · " +
       game.results[p]
     );
-  if (game.done && victims.length && game.results[p] === "Pecundang")
-    return "#" + (game.finish.length + 1) + " · Charity";
+  if (game.done && !game.finish.includes(p)) {
+    const status =
+      victims.length && game.results[p] === "Pecundang"
+        ? "Charity"
+        : game.results[p];
+    return (
+      "#" + (standings.value.indexOf(p) + 1) + (status ? " · " + status : "")
+    );
+  }
   const i = game.finish.indexOf(p);
   return i < 0
     ? game.results[p]
@@ -391,7 +416,14 @@ onUnmounted(() => clearInterval(clock));
         </button>
         <p class="deal">
           {{ count }} kartu · {{ Math.floor(count / rules.players) }} per pemain
-          · {{ rest }} {{ rules.auto ? "kartu tertinggi dibuang" : "tersisa" }}
+          · {{ rest }}
+          {{
+            rules.auto
+              ? rules.random_discard
+                ? "kartu dibuang acak"
+                : "kartu tertinggi dibuang"
+              : "tersisa"
+          }}
         </p>
         <button
           class="gold full"
@@ -539,7 +571,12 @@ onUnmounted(() => clearInterval(clock));
               "
               @click="opponent = opponent === p ? undefined : p"
               :class="{
-                current: p === g.turn && !g.done && !g.preparing,
+                current:
+                  !g.done &&
+                  !g.preparing &&
+                  (g.offer?.card && !g.local
+                    ? g.offer.pending.includes(p)
+                    : p === g.turn),
                 danger: p !== g.me && g.counts[p] > 0 && g.counts[p] <= 6,
                 skip: g.skip.includes(p) && p !== g.turn,
                 won: g.finish.includes(p),
@@ -594,8 +631,8 @@ onUnmounted(() => clearInterval(clock));
         </div>
         <div v-if="g.done" class="outcome">
           <h2>Hasil akhir</h2>
-          <p v-for="(name, p) in g.names" :key="p">
-            {{ name }} · {{ place(p) || "Selesai" }}
+          <p v-for="p in standings" :key="p">
+            {{ place(p) }} · {{ g.names[p] }}
           </p>
           <button class="gold" @click="home">Kembali ke lobi</button>
         </div>
@@ -646,14 +683,18 @@ onUnmounted(() => clearInterval(clock));
           <div v-if="!g.preparing" class="turn">
             {{
               g.offer
-                ? (g.offer.card ? "Suara · " : "Menawar · ") + g.names[g.turn]
+                ? g.offer.card
+                  ? "Voting penawaran"
+                  : "Menawar · " + g.names[g.turn]
                 : g.waris?.length
                   ? "WARIS · " + g.names[g.turn]
-                  : g.bombOnly
-                    ? "Kesempatan BOM · " + g.names[g.turn]
-                    : myTurn && !g.local
-                      ? "Giliran Anda"
-                      : "Giliran " + g.names[g.turn]
+                  : g.turn < 0
+                    ? "Menunggu langkah berikutnya"
+                    : g.bombOnly && !covered && !hidden
+                      ? "Kesempatan BOM Anda"
+                      : myTurn && !g.local
+                        ? "Giliran Anda"
+                        : "Giliran " + g.names[g.turn]
             }}
             {{
               g.deadline
@@ -690,7 +731,20 @@ onUnmounted(() => clearInterval(clock));
           <div class="backs" aria-label="Kartu tertutup">
             <i v-for="n in Math.min(7, g.counts[g.turn])" :key="n">♠</i>
           </div>
-          <p>
+          <label v-if="g.offer?.card && g.offer.pending.length > 1">
+            Pilih pemilih
+            <select
+              :value="voter ?? g.turn"
+              @change="
+                voter = Number(($event.target as HTMLSelectElement).value)
+              "
+            >
+              <option v-for="p in g.offer.pending" :key="p" :value="p">
+                {{ g.names[p] }}
+              </option>
+            </select>
+          </label>
+          <p v-else>
             Serahkan perangkat kepada <strong>{{ g.names[g.turn] }}</strong>
           </p>
           <button class="gold" :disabled="busy" @click="reveal">
@@ -759,7 +813,8 @@ onUnmounted(() => clearInterval(clock));
               <p v-if="g.offer.card">
                 {{ g.offer.accepted.length }} dari
                 {{ g.offer.pending.length + g.offer.accepted.length }} setuju ·
-                Menunggu {{ g.names[g.turn] }}
+                Menunggu
+                {{ g.offer.pending.map((p) => g!.names[p]).join(", ") }}
                 <small v-if="g.skip.includes(g.me)"
                   >Anda sudah lewat dan tidak ikut voting penawaran ini.</small
                 >
@@ -777,8 +832,7 @@ onUnmounted(() => clearInterval(clock));
               v-if="
                 g.offer.card &&
                 g.canVoteOffer &&
-                g.me === g.turn &&
-                g.offer.pending[0] === g.me &&
+                g.offer.pending.includes(g.me) &&
                 !g.skip.includes(g.me)
               "
             >
@@ -805,17 +859,30 @@ onUnmounted(() => clearInterval(clock));
             </template>
           </div>
           <div class="controls" v-else-if="g.duel.length">
-            Seri · Pilih suit
-            <button
-              v-for="(s, i) in signs"
-              :key="s"
-              :disabled="!myTurn"
-              @click="send('play', { sign: i })"
-            >
-              {{ s }}
-            </button>
+            <span v-if="g.me !== g.turn">Menunggu hasil suit</span>
+            <template v-else>
+              Seri · Pilih suit
+              <button
+                v-for="(s, i) in signs"
+                :key="s"
+                :disabled="!myTurn"
+                @click="send('play', { sign: i })"
+              >
+                {{ s }}
+              </button>
+            </template>
           </div>
           <div class="controls" v-else-if="!g.preparing">
+            <button
+              v-if="g.me === g.turn && g.bombHint?.length"
+              :disabled="busy"
+              @click="
+                store.cancelHint();
+                selected = g.bombHint.slice();
+              "
+            >
+              Pilih BOM
+            </button>
             <button :disabled="!myTurn" @click="send('hint')">
               ✧ {{ store.hintIndex ? "Petunjuk lain" : "Petunjuk" }}</button
             ><button
@@ -921,10 +988,23 @@ onUnmounted(() => clearInterval(clock));
           ><input type="checkbox" v-model="rules.auto" /> Buang sisa
           otomatis</label
         >
+        <label v-if="rules.auto"
+          >Cara membuang sisa
+          <select v-model="rules.random_discard">
+            <option :value="false">Buang kartu tertinggi</option>
+            <option :value="true">Buang kartu acak</option>
+          </select>
+        </label>
+        <p v-if="rules.auto && rules.random_discard">
+          Server memilih {{ rest }} kartu secara acak sebelum membagikan kartu.
+          Jika pembuka ditentukan oleh kartu 3, minimal satu kartu 3 tetap
+          dimainkan.
+        </p>
+        <p v-else-if="rules.auto">
+          Joker dibuang lebih dulu, lalu 2♠, 2♥, 2♣, 2♦ dan seterusnya.
+        </p>
         <p>
-          Buang otomatis mengambil Joker lebih dulu, lalu 2♠, 2♥, 2♣, 2♦ dan
-          seterusnya. Ketuk kartu untuk mengeluarkannya. Ketuk lagi untuk
-          mengembalikan.
+          Ketuk kartu untuk mengeluarkannya. Ketuk lagi untuk mengembalikan.
         </p>
         <DiscardedCards title="Dibuang manual" :cards="manualDiscards" />
         <button @click="excluded = []">Aktifkan semua</button>
@@ -986,6 +1066,12 @@ onUnmounted(() => clearInterval(clock));
           kartu. Dalam straight, 2 hanya boleh di awal. Full house membandingkan
           angka triple, angka pair, lalu simbol triple dan pair.
         </p>
+        <h3>Suit</h3>
+        <p>
+          Jika nilai tertinggi seri, pemain lain masih bisa menaikkan nilai.
+          Suit hanya menentukan pembuka berikutnya jika semua penantang sudah
+          lewat dan nilai tertinggi tetap seri.
+        </p>
         <h3>Penawaran</h3>
         <p>
           Pilih kartu, tekan Main &amp; tawarkan, lalu pilih satu kartu lain.
@@ -1010,13 +1096,17 @@ onUnmounted(() => clearInterval(clock));
           saat tersisa enam kartu atau kurang.
         </p>
         <p>
-          Setelah ada kartu di meja, Anda boleh lewat sebelum giliran. Pada
-          perangkat bersama, pilih kursi pemain yang ingin lewat. Setelah lewat,
-          hanya BOM yang bisa dimainkan. Kalahkan single 2 dengan empat simbol
-          satu angka atau royal flush. Untuk menimpa BOM, mainkan BOM yang lebih
-          besar. Royal flush mengalahkan empat simbol. Pemenang BOM terakhir
-          mendapat peringkat setelah pemenang sebelumnya. Korban terakhir di
-          posisi terbawah. Pemain tersisa lanjut Charity.
+          Jika kartu Anda kurang dari jumlah kartu yang dimainkan (pair, triple,
+          atau lima kartu), Anda otomatis lewat dan tidak ikut memilih
+          penawaran. Setelah ada kartu di meja, Anda boleh lewat sebelum
+          giliran. Pada perangkat bersama, pilih kursi pemain yang ingin lewat.
+          Tombol Pilih BOM hanya muncul pada giliran Anda jika kombinasi
+          tersedia. Setelah lewat, hanya BOM yang bisa dimainkan. Kalahkan
+          single 2 dengan empat simbol satu angka atau royal flush. Untuk
+          menimpa BOM, mainkan BOM yang lebih besar. Royal flush mengalahkan
+          empat simbol. Pemenang BOM terakhir mendapat peringkat setelah
+          pemenang sebelumnya. Korban terakhir di posisi terbawah. Pemain
+          tersisa lanjut Charity.
         </p>
         <h3>Privasi dan voting</h3>
         <p>

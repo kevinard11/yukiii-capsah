@@ -48,6 +48,10 @@ test("Editor dek di ponsel membagi 162 kartu untuk lima pemain", async ({
   await board.locator(".tabs").last().getByText("3", { exact: true }).click();
   await expect(board.locator(".deal")).toContainText("32 per pemain");
   await board.getByText("Edit dek").click();
+  await board
+    .getByLabel("Cara membuang sisa")
+    .selectOption({ label: "Buang kartu acak" });
+  await expect(board.locator(".deal")).toContainText("2 kartu dibuang acak");
   await board.getByLabel("Buang sisa otomatis").uncheck();
   await board.locator(".deck").first().getByText("JK merah").click();
   await board.locator(".deck").last().getByText("JK hitam").click();

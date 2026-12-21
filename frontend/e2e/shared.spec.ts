@@ -91,6 +91,15 @@ test("WARIS berpindah ke pemain pilihan dengan tangan tertutup", async ({
   await page.getByText("Riwayat").click();
   await page.locator(".modal button.full").first().click();
   await expect(page.locator(".modal ol")).toContainText("WARIS → Citra");
+  await page.getByRole("button", { name: "Tutup", exact: true }).click();
+  await open.click();
+  await page.locator(".hand button").click();
+  await page.getByText("Mainkan (1)").click();
+  await expect(page.locator(".outcome p")).toHaveText([
+    "#1 · Ari",
+    "#2 · Citra",
+    "#3 · Pecundang · Beni",
+  ]);
 });
 
 test("Seret beberapa kartu dan sisipkan di celah tanpa menukar", async ({
@@ -184,7 +193,9 @@ for (const mode of ["auto", "show", "reject"]) {
     await expect(hand).toHaveCount(17);
     await hand.first().click();
     await button("Kirim tawaran").click();
-    for (const name of ["Beni", "Citra"]) {
+    const order = mode === "show" ? ["Citra", "Beni"] : ["Beni", "Citra"];
+    await page.getByLabel("Pilih pemilih").selectOption({ label: order[0] });
+    for (const name of order) {
       await expect(page.locator(".handoff")).toContainText(name);
       await expect(hand).toHaveCount(0);
       await button("Buka").click();

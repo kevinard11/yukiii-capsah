@@ -37,7 +37,7 @@ def availability(g, p):
     if g.get("waris") or g.get("offer") or g.get("reactions") or g["duel"]:
         return (
             [],
-            "Tunggu penawaran, WARIS, reaksi BOM atau suit selesai untuk memulai voting.",
+            "Tunggu langkah saat ini selesai untuk memulai voting.",
         )
     used = g.get("proposals", {}).get(str(p), [])
     eligible = [i for i in active if i != p and i not in used]

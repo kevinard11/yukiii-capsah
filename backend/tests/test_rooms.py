@@ -156,10 +156,13 @@ def test_room_votes_are_private_and_versioned(monkeypatch):
     assert middle not in snapshot["hand"] and "hands" not in snapshot
     with pytest.raises(ValueError):
         act(b, "play", 2)
-    act(b, "accept", 2)
+    assert snapshot["canVoteOffer"] and act(c, "read")["canVoteOffer"]
+    with pytest.raises(ValueError):
+        act(c, "accept", 1)
+    assert act(c, "accept", 2)["offer"]["pending"] == [1]
     with pytest.raises(ValueError):
         act(c, "accept", 2)
-    act(c, "accept", 3)
+    act(b, "accept", 2)
     final = act(a, "read")
     assert final["hand"] == [middle] and final["round"] == 2
     assert final["turn"] == 1 and final["top"]["moves"] == [[low, low]]

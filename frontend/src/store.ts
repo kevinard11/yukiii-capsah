@@ -11,6 +11,7 @@ export type Event = {
   winner?: number;
   offered?: Move;
   skipped?: number[];
+  autoSkipped?: number[];
 };
 type Summary = { code: string; result: string; names: string[]; done: boolean };
 export type ChatMessage = {
@@ -45,6 +46,7 @@ type Game = {
   lobby: boolean;
   local?: boolean;
   bombOnly?: boolean;
+  bombHint?: Move[];
   waris?: number[];
   canVoteOffer: boolean;
   offerMode: "auto" | "show";
@@ -107,8 +109,14 @@ export const useTable = defineStore("table", () => {
     if (prev && prev.code === g.code && prev.version > g.version) return;
     const sameSeat = prev?.code === g.code && prev.me === g.me;
     const events =
-      sameSeat && g.version > prev.version ? g.history.slice(prev.version) : [];
-    const handoff = g.local && events.some((e) => !e.early);
+      sameSeat && g.version > prev.version
+        ? g.history.slice(prev.history.length)
+        : [];
+    const handoff =
+      g.local &&
+      sameSeat &&
+      g.version > prev.version &&
+      (!events.length || events.some((e) => !e.early));
     if (
       sameSeat &&
       !handoff &&
@@ -119,6 +127,8 @@ export const useTable = defineStore("table", () => {
     ) {
       g.hand = prev.hand;
       g.groups = prev.groups;
+      g.bombOnly = prev.bombOnly;
+      g.bombHint = prev.bombHint;
     }
     if (
       !sameSeat ||

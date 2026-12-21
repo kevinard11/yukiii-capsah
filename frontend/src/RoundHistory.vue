@@ -46,6 +46,9 @@ const signs = ["Batu", "Gunting", "Kertas"];
     <ol>
       <li v-for="(e, i) in steps" :key="i">
         <strong>{{ names[e.player] }}</strong> · {{ e.label }}
+        <span v-if="e.autoSkipped">
+          · Lewat otomatis: {{ e.autoSkipped.map((p) => names[p]).join(", ") }}
+        </span>
         <span v-if="e.skipped">
           · Lewat: {{ e.skipped.map((p) => names[p]).join(", ") }}</span
         >

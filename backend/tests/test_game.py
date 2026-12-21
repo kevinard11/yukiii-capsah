@@ -378,3 +378,87 @@ def test_vote_timeout_and_privacy():
     g["ballot"]["until"] = 0
     assert auto_turn(g) and g["deadline"] and g["hands"][2]
     assert 2 not in voting.targets(g, 0) and 2 in voting.targets(g, 1)
+
+
+@pytest.mark.parametrize("cards", [[0, 1], [0, 1, 2], [0, 5, 10, 15, 16]])
+def test_short_hands_skip_before_offer(cards):
+    g = create(RULES, list("abcd"), 4)
+    n = len(cards)
+    g["hands"] = [cards + [40], list(range(20, 19 + n)), list(range(28, 28 + n)), [44]]
+    play(g, 0, [(c, c) for c in cards], propose=True)
+    assert g["skip"] == [1, 3]
+    assert g["history"][-1]["autoSkipped"] == [1, 3]
+    assert g["offer"]["pending"] == [2]
+
+
+def test_short_hands_skip_on_reply_and_reset():
+    g = create(RULES, list("abcd"), 4)
+    g["hands"] = [[0, 1, 2], [6], [8, 9, 10], [12]]
+    play(g, 0, [(0, 0), (1, 1)])
+    assert g["turn"] == 2 and g["skip"] == [1, 3]
+    play(g, 2, [(8, 8), (9, 9)])
+    assert g["history"][-1]["autoSkipped"] == [0]
+    assert g["turn"] == 2 and not g["skip"] and g["round"] == 2
+
+
+def test_short_hands_trigger_waris():
+    g = create(dict(RULES, waris=True), list("abcd"), 4)
+    g["hands"] = [[0, 1], [6], [8], [12]]
+    play(g, 0, [(0, 0), (1, 1)])
+    assert g["waris"] == [1, 2, 3] and g["turn"] == 0
+
+
+def test_random_discard_preserves_opener_and_manual_exclusions(monkeypatch):
+    from app.engine.game import rng
+
+    # Acakan pertama membuang satu-satunya 3. Kedua menyisakan 3 untuk pembuka.
+    orders = iter([[0, 4, 5, 6, 52], [4, 0, 5, 6, 52]])
+    monkeypatch.setattr(
+        rng, "shuffle", lambda cards: cards.__setitem__(slice(None), next(orders))
+    )
+    excluded = sorted(set(range(54)) - {0, 4, 5, 6, 52})
+    g = create(
+        dict(RULES, random_discard=True, first=-1, excluded=excluded), list("abcd"), 4
+    )
+    assert g["discarded"] == [4]
+    assert g["hands"][g["turn"]] == [0]
+    assert sorted(c for hand in g["hands"] for c in hand) == [0, 5, 6, 52]
+
+
+def test_higher_play_cancels_pending_tie():
+    g = create(dict(RULES, decks=2), list("abcd"), 4)
+    g["hands"] = [[0, 5], [54, 4], [8, 12], [10, 11]]
+    play(g, 0, [(0, 0)])
+    play(g, 1, [(54, 0)])
+    assert not g["duel"] and g["turn"] == 2
+    with pytest.raises(ValueError, match="sebelum suit"):
+        play(g, 2, [], sign=0)
+    play(g, 2, [(8, 8)])
+    assert g["leaders"] == [2]
+    for seat in (3, 0, 1):
+        assert not g["duel"]
+        play(g, seat, [])
+    assert not g["duel"] and g["turn"] == 2 and g["round"] == 2
+
+
+def test_private_bomb_and_hidden_decline():
+    g = create(RULES, list("abcd"), 4)
+    g["hands"] = [[0, 2], [4, 5, 6, 7], [48, 12], [8, 9, 10, 11]]
+    play(g, 0, [(0, 0)])
+    play(g, 1, [])
+    play(g, 2, [(48, 48)])
+    assert view(g, 1)["bombOnly"]
+    for seat in (0, 2, 3):
+        snapshot = view(g, seat)
+        assert snapshot["turn"] == -1 and "reactions" not in snapshot
+        assert not snapshot["bombOnly"] and not snapshot["bombHint"]
+    g["local"] = True
+    assert not view(g, 1)["bombOnly"] and view(g, 1, True)["bombOnly"]
+    play(g, 1, [])
+    assert not view(g, 3)["bombHint"]
+    assert len(view(g, 3, True)["bombHint"]) == 4
+    g["local"] = False
+    assert len(view(g, 3)["bombHint"]) == 4
+    assert not view(g, 2)["bombHint"]
+    assert view(g, 2)["history"] == snapshot["history"]
+    assert view(g, 2)["version"] == len(g["history"])
