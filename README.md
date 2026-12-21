@@ -37,8 +37,9 @@ SESSION_URL dapat diatur ke URL internal /session milik backend Go tepercaya.
 
 Masuk ke Enjoy → Capsah untuk bermain sebagai tamu. Setelah login,
 pilih Capsah di dashboard. Gunakan Main dengan bot untuk menyimpan
-pertandingan atau Buat ruang untuk bermain bersama. Bagikan kode kepada
-pemain lain. Masing-masing login lewat browser sendiri lalu pilih Gabung.
+pertandingan atau Buat ruang untuk bermain bersama. Di Grup saya, anggota
+dapat membuat ruang dan langsung memilih Gabung pada ruang yang belum penuh.
+Untuk meja di luar grup, bagikan kode ruang agar pemain lain bisa bergabung.
 Saat semua kursi terisi, permainan dimulai. Buka Permainan terakhir untuk
 melanjutkan atau melihat hasil dan replay. Lobi menampilkan 30 permainan terakhir.
 Cookie tamu berakhir saat sesi browser berakhir. Data tamu tanpa aktivitas
@@ -64,7 +65,8 @@ Buka Riwayat untuk melihat ringkasan kartu keluar dan pilih putaran untuk
 memeriksa langkah setiap pemain.
 
 Untuk menawarkan kartu, pilih **Main & tawarkan** lalu pilih satu kartu
-dan tekan **Kirim tawaran**. Jika semua pemain yang masih berhak setuju,
+dan tekan **Kirim tawaran**. Jika semua lawan yang masih memegang
+kartu dan belum lewat setuju,
 penawar menang putaran. Pilih **Buka otomatis** atau **Tunjukkan saja**
 saat menyiapkan meja.
 

@@ -1,8 +1,28 @@
 <script setup lang="ts">
-import { ref, watch, computed } from "vue";
+import { ref, watch, computed, onUnmounted } from "vue";
 import { useTable } from "./store";
 const selected = defineModel<string>({ required: true });
 const store = useTable();
+defineProps<{ valid: boolean }>();
+const emit = defineEmits<{ create: [club: string] }>();
+const stale = ref(false);
+let timer: number | undefined;
+async function refresh() {
+  const ok = await store.refreshClubs();
+  if (ok !== undefined) stale.value = !ok;
+}
+function toggle(event: Event) {
+  clearInterval(timer);
+  if ((event.target as HTMLDetailsElement).open) {
+    refresh();
+    timer = window.setInterval(refresh, 5000);
+  }
+}
+onUnmounted(() => clearInterval(timer));
+async function join(code: string) {
+  await store.send("join", { code });
+  if (store.error) await refresh();
+}
 const title = ref(""),
   code = ref(""),
   deleting = ref("");
@@ -20,8 +40,11 @@ async function submit(action: string, club = "", ticket = "") {
 }
 </script>
 <template>
-  <details class="clubs">
+  <details class="clubs" @toggle="toggle">
     <summary>Grup saya · {{ clubs.length }}</summary>
+    <p v-if="stale" role="status">
+      Daftar ruang belum berhasil diperbarui. Mencoba lagi…
+    </p>
     <form @submit.prevent="submit('create')">
       <input
         aria-label="Nama grup"
@@ -40,19 +63,41 @@ async function submit(action: string, club = "", ticket = "") {
         required
       /><button :disabled="store.busy">Minta masuk</button>
     </form>
-    <button @click="store.send('list')" :disabled="store.busy">
-      Perbarui daftar
-    </button>
+    <button @click="refresh" :disabled="store.busy">Perbarui daftar</button>
     <article v-for="club in clubs" :key="club.code">
-      <strong>{{ club.title }}</strong>
+      <div class="row">
+        <strong>{{ club.title }}</strong>
+        <button
+          class="gold"
+          v-if="club.joined"
+          :disabled="!valid || store.busy"
+          @click="emit('create', club.code)"
+        >
+          Buat ruang
+        </button>
+      </div>
       <p v-if="!club.joined">Menunggu persetujuan pemilik</p>
       <template v-else>
+        <small v-if="!club.rooms.length"
+          >Belum ada ruang dengan kursi kosong.</small
+        >
+        <div v-for="room in club.rooms" :key="room.code" class="row room">
+          <div>
+            <b>Meja {{ room.host }}</b
+            ><small
+              >{{ room.occupied }}/{{ room.capacity }} pemain ·
+              {{ room.capacity - room.occupied }} kursi kosong</small
+            >
+          </div>
+          <button :disabled="store.busy" @click="join(room.code)">
+            {{ room.seated ? "Kembali ke ruang" : "Gabung" }}
+          </button>
+        </div>
         <p>
           Kode grup <code>{{ club.code }}</code>
         </p>
         <div class="row" v-for="(m, i) in club.members" :key="i">
-          <span>{{ m.name }}</span
-          ><b>{{ m.score }} poin</b>
+          <span>{{ m.name }}</span><b>{{ m.score }} poin</b>
         </div>
         <template v-if="club.owner">
           <div v-for="r in club.requests" :key="r.ticket" class="row">
@@ -100,6 +145,16 @@ async function submit(action: string, club = "", ticket = "") {
   >
 </template>
 <style scoped>
+.room {
+  background: #ffffff0c;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 8px 12px;
+  margin: 8px 0;
+}
+.room button {
+  flex: none;
+}
 form {
   display: flex;
   gap: 6px;

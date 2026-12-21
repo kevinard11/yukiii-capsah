@@ -208,9 +208,9 @@ function choose(c: number) {
     } else selected.value.push([c, c % 54]);
   }
 }
-function start(action: string) {
+function start(action: string, roomClub = club.value) {
   send(action, {
-    club: action === "room" ? club.value : "",
+    club: action === "room" ? roomClub : "",
     names: action === "local" ? names.value : [],
     rules: {
       ...rules,
@@ -415,7 +415,11 @@ onUnmounted(() => clearInterval(clock));
           }}
         </p>
         <template v-if="profile && !profile.guest"
-          ><ClubPanel v-model="club" />
+          ><ClubPanel
+            v-model="club"
+            :valid="valid"
+            @create="start('room', $event)"
+          />
           <div class="row">
             <button :disabled="!valid" @click="start('room')">Buat ruang</button
             ><input
@@ -468,7 +472,10 @@ onUnmounted(() => clearInterval(clock));
     <section v-else-if="g.lobby" class="setup waiting">
       <h2>Menunggu pemain</h2>
       <p v-if="g.clubTitle">Khusus anggota {{ g.clubTitle }}</p>
-      <p>Bagikan kode ruang ini</p>
+      <p v-if="g.clubTitle">
+        Anggota bisa langsung bergabung dari Grup saya. Kode ruang opsional.
+      </p>
+      <p v-else>Bagikan kode ruang ini</p>
       <h2>{{ g.code }}</h2>
       <p>{{ g.names.join(" · ") }} ({{ g.names.length }}/{{ g.players }})</p>
     </section>
@@ -753,6 +760,9 @@ onUnmounted(() => clearInterval(clock));
                 {{ g.offer.accepted.length }} dari
                 {{ g.offer.pending.length + g.offer.accepted.length }} setuju ·
                 Menunggu {{ g.names[g.turn] }}
+                <small v-if="g.skip.includes(g.me)"
+                  >Anda sudah lewat dan tidak ikut voting penawaran ini.</small
+                >
               </p>
             </div>
           </section>
@@ -763,25 +773,35 @@ onUnmounted(() => clearInterval(clock));
             @hide="hidden = true"
           />
           <div v-if="g.offer" class="controls">
-            <template v-if="g.me === g.turn">
-              <template v-if="g.offer.card">
-                <button :disabled="busy" @click="send('reject')">Tolak</button>
-                <button class="gold" :disabled="busy" @click="send('accept')">
-                  Setuju
-                </button>
-              </template>
-              <template v-else>
-                <button :disabled="busy" @click="send('cancel_offer')">
-                  Tanpa tawaran
-                </button>
-                <button
-                  class="gold"
-                  :disabled="busy || selected.length !== 1"
-                  @click="send('offer', { moves: selected })"
-                >
-                  Kirim tawaran
-                </button>
-              </template>
+            <template
+              v-if="
+                g.offer.card &&
+                g.canVoteOffer &&
+                g.me === g.turn &&
+                g.offer.pending[0] === g.me &&
+                !g.skip.includes(g.me)
+              "
+            >
+              <button :disabled="busy" @click="send('reject')">Tolak</button>
+              <button class="gold" :disabled="busy" @click="send('accept')">
+                Setuju
+              </button>
+            </template>
+            <template
+              v-else-if="
+                !g.offer.card && g.me === g.offer.owner && g.me === g.turn
+              "
+            >
+              <button :disabled="busy" @click="send('cancel_offer')">
+                Tanpa tawaran
+              </button>
+              <button
+                class="gold"
+                :disabled="busy || selected.length !== 1"
+                @click="send('offer', { moves: selected })"
+              >
+                Kirim tawaran
+              </button>
             </template>
           </div>
           <div class="controls" v-else-if="g.duel.length">
@@ -969,10 +989,10 @@ onUnmounted(() => clearInterval(clock));
         <h3>Penawaran</h3>
         <p>
           Pilih kartu, tekan Main &amp; tawarkan, lalu pilih satu kartu lain.
-          Semua lawan yang masih bisa bermain harus setuju agar penawar menang
-          putaran. Satu penolakan mengembalikan urutan giliran tanpa melewatkan
-          siapa pun. Penawaran tidak berlaku untuk BOM, seri, atau kartu
-          terakhir.
+          Semua lawan yang masih memegang kartu dan belum lewat harus setuju
+          agar penawar menang putaran. Satu penolakan mengembalikan urutan
+          giliran tanpa melewatkan siapa pun. Penawaran tidak berlaku untuk BOM,
+          seri, atau kartu terakhir.
         </p>
         <h3>WARIS</h3>
         <p>

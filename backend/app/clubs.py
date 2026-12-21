@@ -39,12 +39,31 @@ def clubs_for(conn, uid):
                 "joined": r.joined,
                 "members": [],
                 "requests": [],
+                "rooms": [],
             },
         )
         if r.approved:
             club["members"].append({"name": r.nickname, "score": r.score})
         elif r.ticket:
             club["requests"].append({"name": r.nickname, "ticket": r.ticket})
+    approved = [code for code, c in clubs.items() if c["joined"]]
+    if approved:
+        # Hanya metadata lobi yang belum penuh. Keanggotaan diperiksa lagi saat bergabung.
+        rooms = conn.execute(
+            text("""
+            SELECT state->>'club' AS club, code, state->'names'->>0 AS host,
+                   jsonb_array_length(members) AS occupied,
+                   (state->'rules'->>'players')::int AS capacity,
+                   members ? CAST(:uid AS text) AS seated
+            FROM rooms
+            WHERE state->>'club' = ANY(:approved) AND state->>'lobby'='true'
+              AND jsonb_array_length(members) < (state->'rules'->>'players')::int
+            ORDER BY updated_at DESC
+        """),
+            {"uid": uid, "approved": approved},
+        )
+        for room in rooms.mappings():
+            clubs[room["club"]]["rooms"].append(dict(room))
     return list(clubs.values())
 
 

@@ -19,6 +19,7 @@ from .engine.game import (
     play,
     prepare,
     ready,
+    repair_offer,
     skip_early,
     view,
     vote_kick,
@@ -66,6 +67,9 @@ def process(user, a):
     uid, name = user
     guest = uid.startswith("guest-")
     with db.begin() as conn:
+        if a.action == "club_list":
+            require(not guest, "Masuk kembali melalui KevInside.")
+            return {"clubs": clubs.clubs_for(conn, uid)}
         if a.action in clubs.ACTIONS:
             clubs.manage(conn, user, a)
             return {"clubs": clubs.clubs_for(conn, uid)}
@@ -135,7 +139,7 @@ def process(user, a):
             if a.action == "join" and uid not in members:
                 require(
                     not guest and state.get("lobby"),
-                    "Meja tertutup atau sesi berakhir.",
+                    "Ruang sudah penuh, ditutup, atau sesi berakhir.",
                 )
                 if state.get("club"):
                     clubs.membership(conn, state["club"], uid)
@@ -196,7 +200,7 @@ def process(user, a):
                 top = state["top"]
                 if top and top["key"][0] == 30 and len(top["key"]) == 3:
                     top["key"] = classify([face for _, face in top["moves"]])
-                dirty = a.action != "chat" and auto_turn(state)
+                dirty = repair_offer(state) or (a.action != "chat" and auto_turn(state))
             if state.get("local"):
                 seat = state["turn"]
             reveal = False
