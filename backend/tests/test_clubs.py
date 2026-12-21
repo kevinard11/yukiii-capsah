@@ -87,7 +87,9 @@ def test_open_rooms_for_approved_members_only():
 
     code = act(host, "room", club=club, rules={"players": 2})["code"]
     other = act(owner, "room", club=club)["code"]
-    act(host, "room")
+    public = act(host, "room")["code"]
+    history = {item["code"]: item["clubTitle"] for item in act(host, "list")["games"]}
+    assert history[public] is None and history[code] == "Klub"
     assert {r["code"] for r in rooms(member)} == {code, other}
     assert not rooms(pending) and not act(outsider, "club_list")["clubs"]
     with pytest.raises(ValueError):

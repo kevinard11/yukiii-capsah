@@ -184,6 +184,27 @@ p {
   line-height: 1.65;
   color: #c6dad2;
 }
+.group-link {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  color: var(--gold);
+  border-color: #f3cc8370;
+  background: #f3cc830c;
+  margin-bottom: 12px;
+}
+.group-link small { color: #deebe3; }
+.lobby .group-intro { min-width: 0; display: block; }
+.group-intro h1 {
+  font: italic clamp(32px, 5vw, 64px)/1.1 Georgia, serif;
+  color: var(--gold);
+  letter-spacing: -1px;
+  overflow-wrap: anywhere;
+}
+.lobby > .setup {
+  min-width: 0;
+}
 .setup {
   background: linear-gradient(145deg, #123f37, #0b302a);
   border: 1px solid #b1d4bf42;

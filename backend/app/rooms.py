@@ -76,7 +76,7 @@ def process(user, a):
             return {"clubs": clubs.clubs_for(conn, uid)}
         if a.action == "list":
             rows = conn.execute(
-                text("""SELECT code,state->>'done',state->'results',members,state->'names'
+                text("""SELECT code,state->>'done',state->'results',members,state->'names',state->>'clubTitle'
                 FROM rooms WHERE members @> jsonb_build_array(CAST(:uid AS text))
                 ORDER BY updated_at DESC LIMIT 30"""),
                 {"uid": uid},
@@ -87,8 +87,9 @@ def process(user, a):
                     "done": d == "true",
                     "result": r[m.index(uid)] if r else "",
                     "names": n,
+                    "clubTitle": club_title,
                 }
-                for c, d, r, m, n in rows
+                for c, d, r, m, n, club_title in rows
             ]
             return {
                 "name": name,

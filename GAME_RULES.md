@@ -154,13 +154,14 @@ aktif berikutnya berdasarkan indeks kursi. Kepemilikan grup tetap.
 
 ## Grup privat dan poin
 
-1. Masuk melalui KevInside. Buka Grup saya, isi nama dan pilih Buat grup.
+1. Masuk melalui KevInside. Tekan **Grup** di lobi Capsah, buka **Buat grup atau minta masuk**, isi nama dan pilih **Buat grup**.
 2. Bagikan kode grup kepada calon anggota. Mereka memilih Minta masuk.
    Pemilik menekan Perbarui daftar lalu Terima atau Tolak. Anggota baru
    memperoleh 0 poin, termasuk saat pertandingan lain sedang berlangsung.
-3. Setiap anggota dapat menekan Buat ruang di grupnya. Anggota lain membuka
-   Grup saya dan memilih Gabung di meja yang masih memiliki kursi kosong.
-   Daftar diperbarui setiap lima detik saat panel terbuka. Kode ruang tetap
+3. Setiap anggota dapat menekan Buat ruang di grupnya. Atur jumlah pemain dan aturan, lalu tekan **Buka ruang grup**. Anggota lain menekan **Grup** di lobi.
+   Pilih meja di bawah kode grup berdasarkan pembuat, kode ruang dan kursi kosong.
+   Tekan **Gabung** tanpa mengetik kode, atau **Kembali ke ruang** jika sudah duduk.
+   Daftar diperbarui setiap lima detik saat lobi terlihat. Kode ruang tetap
    bisa digunakan dan tidak memberi akses kepada nonanggota.
 4. Poin ditambahkan satu kali saat selesai. Juara pertama +4, kedua +2,
    juara lainnya 0, pecundang −1. Pada BOM, hanya korban terakhir mendapat

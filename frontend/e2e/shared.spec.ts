@@ -225,3 +225,78 @@ for (const mode of ["auto", "show", "reject"]) {
     );
   });
 }
+
+test("Anggota memilih ruang grup dari lobi tanpa mengisi kode", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const club = {
+    code: "TESTGROUP123",
+    title: "Teman",
+    joined: true,
+    owner: false,
+    requests: [],
+    members: [{ name: "Dian", score: 8 }],
+  };
+  const rooms = ["ROOM000001", "ROOM000002"].map((code, i) => ({
+    code,
+    host: "Ari",
+    occupied: 1,
+    capacity: 4,
+    seated: i === 0,
+  }));
+  let joined = "";
+  await page.route("**/api/capsah-banting", async (route) => {
+    const { action, code } = route.request().postDataJSON();
+    if (action === "join") {
+      joined = code;
+      return route.fulfill({
+        json: {
+          lobby: true,
+          code,
+          clubTitle: club.title,
+          names: ["Ari", "Dian"],
+          players: 4,
+        },
+      });
+    }
+    return route.fulfill({
+      json: {
+        name: "Dian",
+        guest: false,
+        games: [],
+        ranking: [],
+        clubs: [{ ...club, rooms: action === "list" ? [] : rooms }],
+      },
+    });
+  });
+  await page.routeWebSocket("**/ws/capsah-banting/**", () => {});
+  await page.goto(process.env.BASE || "http://localhost:5186");
+  await expect(page.locator(".clubs")).toHaveCount(0);
+  await page.getByRole("button", { name: "Grup", exact: true }).click();
+  await expect(page).toHaveURL(/#grup$/);
+  await expect(page.getByText(/Main dengan bot/)).toHaveCount(0);
+  const panel = page.locator(".clubs");
+  await expect(panel.getByText(club.code)).toBeVisible();
+  await panel.getByText("Buat ruang", { exact: true }).click();
+  await expect(page.getByText("Level bot")).toHaveCount(0);
+  await expect(page.getByText("Buka ruang grup")).toBeVisible();
+  await page.getByText("Batal", { exact: true }).click();
+  await expect(panel.locator(".room")).toHaveCount(2, { timeout: 10000 });
+  await expect(panel.getByText("Kembali ke ruang")).toBeVisible();
+  await expect(page.getByPlaceholder("Kode ruang")).toHaveCount(0);
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(390);
+  await panel
+    .locator(".room")
+    .filter({ hasText: rooms[1].code })
+    .getByRole("button", { name: "Gabung" })
+    .click();
+  await expect(page.locator(".waiting")).toContainText("Ari · Dian");
+  expect(joined).toBe(rooms[1].code);
+  await page.getByRole("button", { name: "← Grup" }).click();
+  await expect(panel).toBeVisible();
+  await page.getByRole("button", { name: "← Lobi" }).click();
+  await expect(page.getByText(/Main dengan bot/)).toBeVisible();
+});

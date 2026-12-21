@@ -25,6 +25,22 @@ test("Buka lobi, mainkan satu langkah dan lanjutkan", async ({ page }) => {
   await expect(board.locator(".discarded")).toContainText("Joker hitam");
   await board.getByRole("button", { name: "Tutup", exact: true }).click();
   await board.getByText("Petunjuk").click();
+  const chosen = board.locator(".hand button[aria-pressed=true]");
+  await expect(chosen.first()).toBeVisible();
+  const before = await chosen.evaluateAll((cards) =>
+    cards.map((c) => c.getAttribute("aria-label")),
+  );
+  await board.getByRole("button", { name: /Aturan/ }).click();
+  await expect(
+    board.getByText("Waktu permainan tetap berjalan."),
+  ).toBeVisible();
+  await board.getByRole("button", { name: "Tutup", exact: true }).click();
+  await expect(chosen).toHaveCount(before.length);
+  expect(
+    await chosen.evaluateAll((cards) =>
+      cards.map((c) => c.getAttribute("aria-label")),
+    ),
+  ).toEqual(before);
   await expect(board.locator(".gold").last()).toBeEnabled();
   await board.getByText("Mainkan").click();
   await expect(board.locator(".pile")).toBeVisible();
@@ -69,4 +85,55 @@ test("Editor dek di ponsel membagi 162 kartu untuk lima pemain", async ({
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth),
   ).toBeLessThanOrEqual(390);
+});
+
+test("Aturan Capsah dapat dibaca, dicari, dan ditutup di ponsel dan desktop", async ({
+  page,
+}) => {
+  const base = process.env.BASE || "http://localhost:5186";
+  await page.goto(base);
+  const board = base.includes("/enjoy")
+    ? page.frameLocator('iframe[title="Capsah"]')
+    : page;
+  await board.getByRole("button", { name: /Aturan/ }).click();
+  const guide = board.getByRole("dialog", { name: /Aturan Capsah/ });
+  await expect(
+    guide.getByText("Cara bermain", { exact: true }).last(),
+  ).toBeVisible();
+  await guide.getByText("Berikutnya →").click();
+  await expect(
+    guide.getByRole("heading", { name: "Menyiapkan meja" }),
+  ).toBeVisible();
+  await guide.getByRole("button", { name: /Kombinasi kartu/ }).click();
+  await expect(guide.getByText("8♦", { exact: true }).first()).toBeVisible();
+  await page.setViewportSize({ width: 375, height: 667 });
+  const search = guide.getByLabel("Cari aturan");
+  await search.fill("royal flush");
+  await expect(
+    guide.getByRole("heading", { name: "BOM royal flush" }),
+  ).toBeVisible();
+  await search.fill("skip");
+  await expect(
+    guide.getByRole("heading", { name: "Lewat & suit" }),
+  ).toBeVisible();
+  await search.fill("tidakditemukan");
+  await expect(guide.getByText("0 bab ditemukan")).toBeVisible();
+  await guide.getByText("Hapus pencarian").click();
+  const select = guide.getByLabel("Pilih bab");
+  for (const title of await select.locator("option").allTextContents()) {
+    await select.selectOption({ label: title });
+    await expect(
+      guide.getByRole("heading", {
+        name: title.replace(/^\d+\. /, ""),
+        exact: true,
+      }),
+    ).toBeVisible();
+    expect(
+      await guide
+        .locator(".reader")
+        .evaluate((el) => el.scrollWidth <= el.clientWidth),
+    ).toBe(true);
+  }
+  await page.keyboard.press("Escape");
+  await expect(guide).toHaveCount(0);
 });
