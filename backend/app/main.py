@@ -22,6 +22,7 @@ from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
 from .rooms import db, process, text
+from .suggestions import SuggestionRequest, suggestions
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 API = "/api/capsah-banting"
@@ -138,6 +139,7 @@ async def identity(req):
                         raise HTTPException(403, "Akun belum memiliki izin Capsah.")
             if res.status_code == 200:
                 user = res.json()["user"]
+                req.state.capsah_admin = (user.get("role") or {}).get("role_name") == "admin"
                 return str(user["user_id"]), user["username"]
         except (httpx.HTTPError, KeyError, ValueError):
             pass
@@ -153,8 +155,7 @@ def health():
     return {"status": "ok"}
 
 
-@app.post(API)
-async def action(req: Request, res: Response, a: Action):
+async def request_user(req: Request, res: Response):
     if not origin_ok(req):
         raise HTTPException(403, "Origin tidak sesuai.")
     user = await identity(req)
@@ -166,6 +167,21 @@ async def action(req: Request, res: Response, a: Action):
             samesite="strict",
             secure=req.headers["origin"].startswith("https://"),
         )
+    return user
+
+
+@app.post(API + "/suggestions")
+async def feedback(req: Request, res: Response, body: SuggestionRequest):
+    user = await request_user(req, res)
+    res.headers["Cache-Control"] = "no-store"
+    return await run_in_threadpool(
+        suggestions, db, user, getattr(req.state, "capsah_admin", False), body
+    )
+
+
+@app.post(API)
+async def action(req: Request, res: Response, a: Action):
+    user = await request_user(req, res)
     try:
         return await run_in_threadpool(process, user, a)
     except ValueError as e:

@@ -1,10 +1,13 @@
 import { test, expect } from "@playwright/test";
+// Uji iframe juga saat URL lama masih dalam proses pengalihan.
+const isEmbedded = (url: string) =>
+  /^\/(playground|enjoy)\/capsah\/?$/.test(new URL(url).pathname);
 test.use({ launchOptions: { channel: process.env.CHROME_CHANNEL } });
 test("Buka lobi, mainkan satu langkah dan lanjutkan", async ({ page }) => {
   const base = process.env.BASE || "http://localhost:5186";
   page.on("pageerror", (e) => console.error(e.message));
   await page.goto(base);
-  const board = base.includes("/enjoy")
+  const board = isEmbedded(page.url())
     ? page.frameLocator('iframe[title="Capsah"]')
     : page;
   await expect(board.getByText("Main dengan bot")).toBeEnabled({
@@ -57,7 +60,7 @@ test("Editor dek di ponsel membagi 162 kartu untuk lima pemain", async ({
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(process.env.BASE || "http://localhost:5186");
-  const board = (process.env.BASE || "").includes("/enjoy")
+  const board = isEmbedded(page.url())
     ? page.frameLocator('iframe[title="Capsah"]')
     : page;
   await board.locator(".tabs").first().getByText("5", { exact: true }).click();
@@ -92,7 +95,7 @@ test("Aturan Capsah dapat dibaca, dicari, dan ditutup di ponsel dan desktop", as
 }) => {
   const base = process.env.BASE || "http://localhost:5186";
   await page.goto(base);
-  const board = base.includes("/enjoy")
+  const board = isEmbedded(page.url())
     ? page.frameLocator('iframe[title="Capsah"]')
     : page;
   await board.getByRole("button", { name: /Aturan/ }).click();

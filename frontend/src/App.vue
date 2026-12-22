@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import SuggestionBox from "./SuggestionBox.vue";
 import RulesGuide from "./RulesGuide.vue";
 import ClubPanel from "./ClubPanel.vue";
 import SeatChat from "./SeatChat.vue";
@@ -303,6 +304,7 @@ onUnmounted(() => clearInterval(clock));
       >
         Stop
       </button>
+      <SuggestionBox :playing="!!g && !g.done" :ready="!!profile" />
       <button @click="panel = 'Aturan'">ⓘ Aturan</button
       ><button v-if="g || inGroups" @click="back">
         ← {{ inGroups && (g || creating) ? "Grup" : "Lobi" }}</button
