@@ -35,7 +35,7 @@ mendapat izin capsah/read. Di DEV, Capsah meminta sesi ke host.docker.internal
 pada port 8080. Docker memakai alias kevinside-capsah-auth di jaringan yukiii-edge.
 SESSION_URL dapat diatur ke URL internal /session milik backend Go tepercaya.
 
-Masuk ke Enjoy → Capsah untuk bermain sebagai tamu. Setelah login,
+Masuk ke Playground → Capsah untuk bermain sebagai tamu. Setelah login,
 pilih Capsah di dashboard. Gunakan Main dengan bot untuk menyimpan
 pertandingan atau Buat ruang untuk bermain bersama. Di Grup saya, anggota
 dapat membuat ruang dan langsung memilih Gabung pada ruang yang belum penuh.
@@ -114,7 +114,7 @@ npx playwright install chromium
 npx playwright test e2e/game.spec.ts
 ```
 
-Untuk menguji iframe gunakan BASE=http://localhost:5199/enjoy/capsah.
+Untuk menguji iframe gunakan BASE=http://localhost:5199/playground/capsah.
 Tes account.spec.ts memerlukan CAPSAH_TEST_AUTH=1, frontend KevInside
 localhost:5199, origin tersebut diizinkan backend, dan database khusus pengujian
 karena dua akun baru akan dibuat. Jangan gunakan database pengguna.
