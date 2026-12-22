@@ -4,7 +4,11 @@ import { useTable } from "./store";
 import { insertCards, isJoker, label } from "./cards";
 import Card from "./PlayingCard.vue";
 const store = useTable();
-const emit = defineEmits<{ choose: [card: number]; hide: [] }>();
+const emit = defineEmits<{
+  choose: [card: number];
+  useCards: [cards: number[]];
+  hide: [];
+}>();
 const mode = ref<"manual" | "rank" | "suit">("manual");
 const arranging = ref(false);
 const picked = ref<number[]>([]);
@@ -90,7 +94,8 @@ function clear() {
 watch(
   () => store.game?.version,
   () => {
-    if (!store.game?.history.at(-1)?.early) clear();
+    picked.value = picked.value.filter((id) => hand.value.includes(id));
+    if (!picked.value.length) clear();
   },
 );
 
@@ -109,6 +114,17 @@ function move(group: number[], gap: number, target = groupOf(group[0])) {
   clear();
   if (changed.length || order.some((c, i) => hand.value[i] !== c))
     store.send("arrange", { order, regroup: changed, group: target });
+}
+function toggleArrange() {
+  // Pilihan susun lintas tumpukan bisa langsung dipakai setelah Selesai.
+  if (arranging.value && picked.value.length && !store.game?.offer) {
+    if (picked.value.length <= 5) emit("useCards", [...picked.value]);
+    else
+      store.error = "Susunan disimpan. Pilih maksimal 5 kartu untuk dimainkan.";
+  }
+  arranging.value = !arranging.value;
+  clear();
+  mode.value = "manual";
 }
 function click(c: number, i: number) {
   if (!arranging.value) return emit("choose", c);
@@ -141,18 +157,18 @@ function destination(event: DragEvent, index: number) {
 <template>
   <div class="row hand-menu">
     <strong>Kartu · {{ hand.length }}</strong>
+    <span v-if="decks.length && !arranging" class="combined">
+      {{
+        store.selected.length
+          ? store.selected.map(([, face]) => label(face)).join(" · ")
+          : "Pilih kartu dari dek mana saja"
+      }}
+    </span>
     <button v-if="hand.length" class="cover-hand" @click="emit('hide')">
       Balik kartu
     </button>
     <div>
-      <button
-        @click="
-          arranging = !arranging;
-          clear();
-          mode = 'manual';
-        "
-        :class="{ active: arranging }"
-      >
+      <button @click="toggleArrange" :class="{ active: arranging }">
         {{ arranging ? "Selesai" : "Susun" }}
       </button>
       <button
@@ -184,8 +200,8 @@ function destination(event: DragEvent, index: number) {
     </template>
     <template v-else>
       <p>
-        Pilih satu atau beberapa kartu. Seret ke sela kartu, atau tekan
-        Pindahkan.
+        Pilih lintas dek lalu tekan Selesai untuk bermain, atau Pindahkan untuk
+        menyusun.
       </p>
       <button :disabled="!picked.length" @click="clear">Batal pilih</button>
       <button
@@ -282,6 +298,10 @@ function destination(event: DragEvent, index: number) {
   </div>
 </template>
 <style scoped>
+.combined {
+  color: var(--gold);
+  font-size: 12px;
+}
 .hand-menu {
   flex-wrap: wrap;
 }

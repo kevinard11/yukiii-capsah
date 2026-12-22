@@ -23,3 +23,9 @@ test:
 	npm --prefix frontend test
 build:
 	npm --prefix frontend run build
+git-commit-push:
+	@if [ -z "$(MESSAGE)" ]; then echo 'Gunakan: make git-commit-push MESSAGE="pesan commit Anda"'; exit 2; fi
+	git add -A
+	git reset --quiet HEAD -- .DS_Store ':(glob)**/.DS_Store' backend/tmp frontend/tmp
+	git commit -m "$(MESSAGE)"
+	$(MAKE) git-push

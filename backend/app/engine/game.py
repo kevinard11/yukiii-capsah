@@ -150,6 +150,12 @@ def advance(g, p, bomb=False):
             g["turn"] = nxt
             return
     if len(g["leaders"]) > 1:
+        # Setelah penantang habis, pemimpin yang seri boleh menaikkan
+        # nilai sesuai arah meja. Lewat tetap memberi hak ikut suit.
+        for nxt in active:
+            if nxt in g["leaders"] and nxt not in g["skip"]:
+                g["turn"] = nxt
+                return
         g["duel"] = g["leaders"][:]
         g["turn"] = g["duel"][0]
     else:
@@ -381,6 +387,8 @@ def play(g, p, moves, sign=None, propose=False):
     else:
         top = g["top"]
         key = validate(hand, moves, top, g["rules"])
+        if p in g["leaders"]:
+            require(key != top["key"], "Naikkan nilai kartu atau pilih Lewat.")
         bomb = key[0] >= 60
         if propose:
             require(
@@ -457,9 +465,11 @@ def play(g, p, moves, sign=None, propose=False):
     clock(g)
 
 
-def hint(hand, top, rules, offset=0, bomb_only=False):
+def hint(hand, top, rules, offset=0, bomb_only=False, raise_only=False):
     def score(move):
         key = validate(hand, move, top, rules)
+        if raise_only:
+            require(key != top["key"], "Nilai harus lebih tinggi.")
         left = set(hand) - {c for c, _ in move}
         stranded = (
             rules["no_two"]
@@ -571,7 +581,9 @@ def auto_turn(g):
             g,
             p,
             hint(
-                g["hands"][p], g["top"], g["rules"], bomb_only=bool(g.get("reactions"))
+                g["hands"][p], g["top"], g["rules"],
+                bomb_only=bool(g.get("reactions")),
+                raise_only=p in g["leaders"],
             ),
         )
     return True
@@ -620,6 +632,7 @@ def view(g, p, reveal=False):
         "canVoteOffer": can_vote_offer(g, p),
         "offerMode": g["rules"].get("offer_mode", "auto"),
         "turn": -1 if reacting and not g.get("local") and p != g["turn"] else g["turn"],
+        "raiseOnly": acting and p in g["leaders"] and len(g["leaders"]) > 1 and not g["duel"],
         "bombOnly": reacting and acting,
         "bombHint": bomb_hint,
         "me": p,

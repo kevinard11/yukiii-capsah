@@ -58,7 +58,9 @@ atau beberapa kartu, lalu seret salah satunya untuk memindahkan kelompok.
 Di ponsel, tekan Pindahkan lalu ketuk kartu yang akan berada sesudah kelompok,
 atau pilih Ke awal atau Ke akhir. Kedua tepi kosong di sisi tangan juga
 menerima kartu yang diseret langsung. Urutan kelompok mengikuti posisi awal di tangan.
-Tekan Selesai untuk kembali bermain. Angka dan Simbol mengurutkan
+Dek pribadi hanya mengatur letak. Pilih kombinasi dari beberapa dek sekaligus.
+Tekan Selesai untuk memakai 1–5 kartu yang masih ditandai saat menyusun.
+Tentukan wajah tiap Joker sebelum bermain. Angka dan Simbol mengurutkan
 tampilan sementara. Tekan Kembali untuk memulihkan susunan pribadi. Petunjuk
 lain mengganti saran dan Matikan petunjuk mengembalikan pilihan sebelumnya.
 Buka Riwayat untuk melihat ringkasan kartu keluar dan pilih putaran untuk
@@ -100,7 +102,12 @@ pengacakan server secara independen.
 4. [main.py](backend/app/main.py) memeriksa cookie melalui /session dan izin
    melalui /api/rbac/me. Aksi dikirim melalui POST /api/capsah-banting.
    WebSocket /ws/capsah-banting/{kode} mengirim perubahan tampilan per pemain.
-   Satu koneksi mengecek status berkala tiap 0,8 detik. Gunakan satu replika awal.
+   Koneksi memeriksa perubahan tiap 0,8 detik. Dalam satu proses, pemain di
+   meja yang sama berbagi pembacaan PostgreSQL hingga 0,7 detik. Aksi meja
+   meminta pembacaan baru. Server memeriksa keanggotaan dan menyusun tampilan
+   per kursi, lalu melepas data bersama saat koneksi terakhir ditutup.
+   Pemeriksaan sesi diulang sekali jika koneksi gagal atau layanan memberi 5xx.
+   Penolakan izin tetap berlaku. Gunakan satu replika awal.
 5. [store.ts](frontend/src/store.ts) menyimpan respons dan pilihan sementara.
    [App.vue](frontend/src/App.vue) menampilkan lobi, meja, pengaturan dan riwayat.
 

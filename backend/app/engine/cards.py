@@ -23,7 +23,7 @@ def require(condition, message):
         raise ValueError(message)
 
 
-def classify(faces, bomb=False):
+def classify(faces, bomb=False, royal_bomb=True):
     """Elemen pertama menentukan tipe, sisanya menjadi pemecah seri."""
     count = Counter(f // 4 for f in faces)
     rank, n = count.most_common(1)[0]
@@ -34,7 +34,8 @@ def classify(faces, bomb=False):
     if bomb and n == size == 4 and len(set(faces)) == 4:
         return [60, rank]
     require(size == 5, "Kombinasi kartu tidak valid.")
-    if n == 4:
+    # Dalam beberapa dek, kartu pendamping boleh seangka dan simbol boleh berulang.
+    if n >= 4:
         return [50, rank, suit]
     if sorted(count.values()) == [2, 3]:
         pair = next(r for r in count if r != rank)
@@ -45,7 +46,7 @@ def classify(faces, bomb=False):
     high = order[-1][0]
     if len(count) == 5 and high - order[0][0] == 4:
         if flush:
-            return [70 if bomb and high == 11 else 40, suit, high]
+            return [70 if bomb and royal_bomb and high == 11 else 40, suit, high]
         return [10, high, *(s for _, s in reversed(order))]
     if flush:
         return [20, suit, *sorted((f // 4 for f in faces), reverse=True)]
@@ -65,7 +66,9 @@ def validate(hand, moves, top, rules):
         )
     counter = bool(top and top["key"][0] >= 60)
     bomb = bool(rules["bomb"] and top and (counter or top["key"][:2] == [1, 12]))
-    key = classify([f for _, f in moves], bomb)
+    # Pertahankan aturan meja lama yang belum menyimpan opsi royal terpisah.
+    royal_bomb = rules.get("royal_bomb", True)
+    key = classify([f for _, f in moves], bomb, royal_bomb)
     if counter:
         require(key[0] >= 60 and key > top["key"], "Gunakan BOM yang lebih besar.")
     if rules["no_two"] and key[:2] == [1, 12] and len(hand) == 1:
@@ -110,8 +113,13 @@ def candidates(hand):
                             yield run + pair[:2]
                 if size == 4:
                     extra = next((p[0] for k, p in ranks.items() if k != r and p), None)
+                    # Beri opsi lima seangka tanpa menggunakan kartu fisik dua kali.
                     if extra:
                         yield run + [extra]
+                    if len(group) >= 5:
+                        yield run + [next(p for p in group if p not in run)]
+                    elif not extra and len(group) + len(jokers) >= 5:
+                        yield run + [(jokers[4 - natural], 4 * r + 3)]
         unique = {f: c for c, f in group}
         missing = [f for f in range(r * 4, r * 4 + 4) if f not in unique]
         if len(missing) <= len(jokers):

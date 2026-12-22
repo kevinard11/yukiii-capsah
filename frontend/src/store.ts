@@ -54,6 +54,7 @@ type Game = {
   code: string;
   lobby: boolean;
   local?: boolean;
+  raiseOnly?: boolean;
   bombOnly?: boolean;
   bombHint?: Move[];
   waris?: number[];
@@ -158,7 +159,9 @@ export const useTable = defineStore("table", () => {
     }
     game.value = g;
   }
+  let failures = 0;
   function connect(code: string) {
+    clearTimeout(retry);
     ws?.close();
     // Gunakan origin halaman agar HTTPS selalu terhubung melalui WSS.
     const endpoint = new URL(
@@ -170,14 +173,24 @@ export const useTable = defineStore("table", () => {
     ws = socket;
     socket.onmessage = (e) => {
       if (socket === ws) {
-        error.value = "";
+        failures = 0;
+        if (error.value.startsWith("Koneksi terputus")) error.value = "";
         update(JSON.parse(e.data));
       }
     };
-    socket.onclose = () => {
-      if (ws === socket && !game.value?.done) {
+    socket.onclose = (event) => {
+      if (ws === socket && game.value?.code === code && !game.value.done) {
+        if (event.code === 1008) {
+          error.value = "Akses meja berakhir. Periksa sesi dan masuk kembali.";
+          return;
+        }
         error.value = "Koneksi terputus. Menyambungkan ulang…";
-        retry = window.setTimeout(() => connect(code), 3000);
+        // Beri jeda berbeda agar semua pemain tidak menyambung serentak.
+        const delay = Math.min(15000, 1000 * 2 ** Math.min(failures++, 4));
+        retry = window.setTimeout(
+          () => connect(code),
+          delay + Math.random() * 600,
+        );
       }
     };
   }
@@ -267,6 +280,7 @@ export const useTable = defineStore("table", () => {
   }
   function home() {
     clearTimeout(retry);
+    failures = 0;
     const socket = ws;
     ws = undefined;
     socket?.close();
