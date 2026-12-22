@@ -22,7 +22,7 @@ export const chapters: Chapter[] = [
       },
       {
         title: "3. Kuasai meja",
-        text: "Setelah semua penantang lewat, pemilik kombinasi tertinggi menang putaran. Jika masih seri, pemenangnya ditentukan lewat suit. Meja kemudian kosong dan pemenang boleh mengubah jumlah kartu yang dimainkan.",
+        text: "Setelah semua penantang lewat, pemilik kombinasi tertinggi menang putaran. Jika seri, pemimpin bergiliran menaikkan nilai atau lewat sebelum suit. Meja kemudian kosong dan pemenang boleh mengubah jumlah kartu yang dimainkan.",
       },
       {
         title: "4. Tentukan peringkat",
@@ -30,7 +30,7 @@ export const chapters: Chapter[] = [
       },
       {
         title: "Waspadai kartu 2",
-        text: "Bila BOM aktif, single 2 bisa dibalas dengan BOM meskipun itu kartu terakhir. Peringkat pemain yang menutup dengan 2 masih bisa berubah. Baca bab BOM & Charity sebelum mengambil risiko.",
+        text: "Jika BOM aktif, single 2 bisa dibalas dengan BOM meskipun itu kartu terakhir. Peringkat pemain yang menutup dengan 2 masih bisa berubah. Baca bab BOM & Charity sebelum mengambil risiko.",
       },
     ],
   },
@@ -133,15 +133,15 @@ export const chapters: Chapter[] = [
       },
       {
         title: "5 · Four of a kind",
-        cards: "Q♦ Q♣ Q♥ Q♠ 5♦",
-        text: "Empat kartu seangka ditambah satu kartu lain yang berbeda angka. Bandingkan angka dari empat kartu, lalu simbol tertingginya. Kartu kelima tidak memecah seri. Untuk BOM empat simbol, kartu kelima justru tidak dipakai.",
+        cards: "2♥ 2♥ 2♦ 2♣ 2♣",
+        text: "Mainkan lima kartu dengan sedikitnya empat kartu seangka. Simbol boleh berulang dari dek berbeda. Pada contoh ini, 2♣ terakhir juga boleh diganti 3♥. Bandingkan angka kelompok lalu simbol tertingginya. Lima kartu ini bukan BOM.",
       },
     ],
   },
   {
     title: "Lewat & suit",
     intro:
-      "Lewat (skip) mengakhiri kesempatan membalas biasa sampai putaran berganti. Kesempatan BOM tetap berlaku.",
+      "Lewat (skip) mengakhiri kesempatan membalas biasa sampai putaran berganti. Jika BOM aktif, kesempatan BOM tetap berlaku.",
     topics: [
       {
         title: "Lewat sekarang atau lebih awal",
@@ -154,7 +154,7 @@ export const chapters: Chapter[] = [
       {
         title: "Nilai sama belum tentu suit",
         cards: "9♠ → 9♠ → 10♦",
-        text: "Dua pemain memainkan 9♠ dari dek berbeda. Jika pemain berikutnya menaikkan ke 10♦, seri batal. Jika semua penantang lewat dan nilai tertinggi masih sama, hanya pemilik nilai tertinggi yang ikut suit untuk menentukan pemenang putaran.",
+        text: "Dua pemain memainkan 9♠ dari dek berbeda. Jika pemain berikutnya menaikkan ke 10♦, seri batal. Setelah lawan lain lewat, kedua pemilik 9♠ bergiliran menaikkan nilai atau lewat. Jika keduanya lewat, barulah mereka suit.",
       },
       {
         title: "Batu, gunting, kertas",
@@ -192,7 +192,7 @@ export const chapters: Chapter[] = [
   {
     title: "BOM & Charity",
     intro:
-      "Jika BOM diaktifkan, single 2 bisa dikalahkan dengan kombinasi khusus. BOM yang sudah dimainkan hanya bisa ditimpa BOM lebih kuat.",
+      "Jika BOM dimatikan, kedua jenis BOM tidak berlaku. Jika diaktifkan, BOM empat simbol bisa membalas single 2. Centang juga BOM Royal Straight Flush untuk mengizinkan jenis kedua. BOM yang sudah dimainkan hanya bisa ditimpa BOM lebih kuat.",
     topics: [
       {
         title: "BOM empat simbol",
@@ -202,7 +202,7 @@ export const chapters: Chapter[] = [
       {
         title: "BOM royal flush",
         cards: "10♥ J♥ Q♥ K♥ A♥",
-        text: "Gunakan 10, J, Q, K, A dengan simbol sama. Royal flush mengalahkan semua BOM empat simbol. Antar-royal flush, simbol lebih tinggi menang. BOM yang sama kuat atau lebih lemah tidak sah.",
+        text: "Jika opsi BOM Royal Straight Flush aktif, 10, J, Q, K, A dengan simbol sama mengalahkan single 2 dan semua BOM empat simbol. Jika opsi mati, kombinasi ini tetap sah sebagai straight flush biasa. Antar-royal flush, simbol lebih tinggi menang. BOM yang sama kuat atau lebih lemah tidak sah.",
       },
       {
         title: "Kesempatan privat",

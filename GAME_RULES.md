@@ -34,7 +34,7 @@ identitas fisik dan deklarasi yang terkunci.
 | Flush | Simbol, lalu semua angka dari besar ke kecil |
 | Full house | Angka triple, angka pair, lalu simbol tertinggi triple dan pair |
 | Straight flush | Simbol lalu angka terakhir |
-| Four of a kind | Empat sejenis dan satu kicker berbeda. Bandingkan empat kartu lewat angka lalu simbol tertinggi |
+| Four of a kind | Lima kartu dengan minimal empat seangka. Simbol boleh berulang, misalnya 2♥ 2♥ 2♦ 2♣ dengan 3♥ atau 2♣. Bandingkan angka kelompok lalu simbol tertingginya |
 
 Urutan lima kartu di tabel dari lemah ke kuat. Straight memperlakukan 2
 sebagai nilai terendah. 2–3–4–5–6 dan 10–J–Q–K–A sah. J–Q–K–A–2 tidak sah
@@ -92,17 +92,20 @@ semua kesempatan menimpa BOM selesai dan minimal dua pemain masih aktif.
   yang sama tetap mendapat giliran. Riwayat mencatat siapa yang otomatis lewat.
 - Lewat berlaku sampai putaran berikutnya. Pemenang membuka kembali. Bila ia
   kehabisan kartu dan WARIS mati, kursi aktif berikutnya membuka sesuai arah permainan.
-- Nilai identik tertinggi masuk suit setelah semua penantang selesai.
-  Jika lawan menaikkan nilai, seri sebelumnya batal. Hanya pemain yang sedang
-  memilih melihat tombol suit.
+- Setelah penantang lain lewat, pemilik nilai tertinggi yang seri mendapat giliran untuk menaikkan nilai atau lewat sesuai arah meja. Kenaikan membatalkan seri. Suit hanya terjadi bila semua pemilik nilai seri yang masih punya kartu lewat.
+  Hanya pemain yang sedang memilih melihat tombol suit.
   Batu mengalahkan gunting, gunting mengalahkan kertas, kertas mengalahkan batu.
   Pilihan pertama dirahasiakan sampai kedua pihak memilih. Seri diulang.
   Lebih dari dua peserta diselesaikan satu lawan satu secara berurutan.
 - Larangan penutup hanya berlaku untuk single 2, termasuk joker sebagai 2.
   Pair dan triple 2 boleh menutup. Jika pembuka hanya memiliki satu 2 dan
   larangan aktif, tekan Lewat untuk keluar dengan hasil gagal tutup.
-- BOM membalas single 2 dengan empat simbol berbeda dari angka yang sama
-  atau 10–J–Q–K–A satu simbol. Joker boleh melengkapi kombinasi.
+- Jika BOM dimatikan, kedua jenis BOM tidak berlaku. Jika aktif, single 2
+  bisa dibalas dengan BOM empat simbol. Gunakan tepat empat kartu
+  seangka dengan empat simbol berbeda. Joker boleh melengkapi kombinasi.
+  Opsi tambahan BOM Royal Straight Flush (default nonaktif) mengizinkan
+  10–J–Q–K–A satu simbol sebagai BOM. Jika dimatikan, kombinasi ini tetap
+  dapat dimainkan sebagai straight flush biasa.
   Pemain yang sudah lewat dan memiliki BOM mendapat kesempatan khusus sesuai
   arah meja. Bila menolak, status lewat tetap berlaku. Pilihan BOM hanya terlihat
   saat giliran sendiri. Melewatkan kesempatan BOM tidak tampil di riwayat.

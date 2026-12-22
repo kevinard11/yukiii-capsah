@@ -1,6 +1,8 @@
 """Satu transaksi per aksi. ID pemain berasal dari sesi KevInside atau cookie tamu."""
 
 import asyncio
+import hashlib
+import json
 import os
 import secrets
 import time
@@ -21,7 +23,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
-from .rooms import db, process, text
+from .rooms import db, process, read_table, seat_view, text
 from .suggestions import SuggestionRequest, suggestions
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
@@ -41,6 +43,7 @@ class Rules(BaseModel):
     shuffle: bool = False
     seats: list[int] = Field(default_factory=list, max_length=10)
     bomb: bool = True
+    royal_bomb: bool = False
     waris: bool = False
     offer_mode: Literal["auto", "show"] = "auto"
     charity: bool = True
@@ -113,24 +116,29 @@ def origin_ok(req):
     )
 
 
+async def session_get(client, url, req):
+    # Coba sekali lagi untuk gangguan sementara. Jangan ulang penolakan izin.
+    headers = {"cookie": req.headers.get("cookie", ""), "host": req.headers["host"]}
+    for attempt in range(2):
+        try:
+            response = await client.get(url, headers=headers)
+            if response.status_code < 500:
+                return response
+        except httpx.TransportError:
+            pass
+        if not attempt:
+            await asyncio.sleep(0.35)
+    raise HTTPException(503, "Pemeriksaan sesi belum tersedia.")
+
+
 async def identity(req):
     if SESSION and any(k != guest_cookie for k in req.cookies):
         try:
             async with httpx.AsyncClient(timeout=3, trust_env=False) as client:
-                res = await client.get(
-                    SESSION,
-                    headers={
-                        "cookie": req.headers.get("cookie", ""),
-                        "host": req.headers["host"],
-                    },
-                )
+                res = await session_get(client, SESSION, req)
                 if res.status_code == 200:
-                    permissions = await client.get(
-                        SESSION.rsplit("/", 1)[0] + "/api/rbac/me",
-                        headers={
-                            "cookie": req.headers.get("cookie", ""),
-                            "host": req.headers["host"],
-                        },
+                    permissions = await session_get(
+                        client, SESSION.rsplit("/", 1)[0] + "/api/rbac/me", req
                     )
                     if permissions.status_code != 200 or not any(
                         i["feature"] == "capsah" and i["action"] == "read"
@@ -141,8 +149,8 @@ async def identity(req):
                 user = res.json()["user"]
                 req.state.capsah_admin = (user.get("role") or {}).get("role_name") == "admin"
                 return str(user["user_id"]), user["username"]
-        except (httpx.HTTPError, KeyError, ValueError):
-            pass
+        except (httpx.HTTPError, KeyError, ValueError) as exc:
+            raise HTTPException(503, "Respons sesi tidak valid.") from exc
     token = req.cookies.get(guest_cookie)
     return "guest-" + (token or secrets.token_hex(24)), "Anda"
 
@@ -183,9 +191,46 @@ async def feedback(req: Request, res: Response, body: SuggestionRequest):
 async def action(req: Request, res: Response, a: Action):
     user = await request_user(req, res)
     try:
-        return await run_in_threadpool(process, user, a)
+        result = await run_in_threadpool(process, user, a)
+        if a.code in tables and a.action not in ("read", "hint"):
+            tables[a.code].revision += 1
+        return result
     except ValueError as e:
         raise HTTPException(400, str(e)) from e
+
+
+class TableFeed:
+    """Satu pembacaan per meja per proses, tanpa menyalin riwayat per koneksi."""
+
+    def __init__(self):
+        self.lock = asyncio.Lock()
+        self.connections = 0
+        self.revision = 0
+        self.loaded = -1
+        self.expires = 0
+        self.table = None
+        self.generation = 0
+
+    async def snapshot(self, code, uid, previous=None):
+        async with self.lock:
+            if self.loaded != self.revision or time.monotonic() >= self.expires:
+                revision = self.revision
+                current = await run_in_threadpool(read_table, code, uid)
+                if current != self.table:
+                    self.table = current
+                    self.generation += 1
+                self.loaded = revision
+                self.expires = time.monotonic() + 0.7
+            table = self.table
+            generation = self.generation
+        # Nomor perubahan bersifat internal dan terkait akun, bukan versi langkah.
+        marker = (uid, generation)
+        if previous == marker:
+            return marker, None
+        return marker, await run_in_threadpool(seat_view, code, uid, *table)
+
+
+tables: dict[str, TableFeed] = {}
 
 
 @app.websocket("/ws/capsah-banting/{code}")
@@ -193,31 +238,49 @@ async def stream(ws: WebSocket, code: str):
     if not origin_ok(ws) or len(code) != 10:
         await ws.close()
         return
-    user = await identity(ws)
+    try:
+        user = await identity(ws)
+    except HTTPException:
+        await ws.close()
+        return
     await ws.accept()
     refresh = time.monotonic() + 15
-    last = None
+    feed = tables.setdefault(code, TableFeed())
+    feed.connections += 1
+    last = marker = None
     try:
         while True:
             if time.monotonic() >= refresh:
-                user = await identity(ws)
+                refreshed = await identity(ws)
+                if refreshed[0] != user[0]:
+                    await ws.close(code=1008)
+                    return
                 refresh = time.monotonic() + 15
-            snapshot = await run_in_threadpool(
-                process, user, Action(action="read", code=code)
-            )
-            if snapshot != last:
-                await ws.send_json(snapshot)
-                last = snapshot
-            if snapshot.get("done"):
-                break
+            marker, snapshot = await feed.snapshot(code, user[0], marker)
+            if snapshot is not None:
+                done = snapshot.get("done")
+                payload = json.dumps(snapshot, ensure_ascii=False, separators=(",", ":"))
+                digest = hashlib.blake2s(payload.encode()).digest()
+                if digest != last:
+                    await ws.send_text(payload)
+                    last = digest
+                del snapshot, payload
+                if done:
+                    break
             try:
                 msg = await asyncio.wait_for(ws.receive(), timeout=0.8)
                 if msg["type"] == "websocket.disconnect":
                     break
             except TimeoutError:
                 pass
-    except (WebSocketDisconnect, ValueError, HTTPException):
+    except WebSocketDisconnect:
         return
+    except (ValueError, HTTPException) as exc:
+        await ws.close(code=1013 if getattr(exc, "status_code", 0) == 503 else 1008)
+    finally:
+        feed.connections -= 1
+        if not feed.connections:
+            tables.pop(code, None)
 
 
 if Path("dist").is_dir():

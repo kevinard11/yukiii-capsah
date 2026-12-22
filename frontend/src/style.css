@@ -768,6 +768,9 @@ aside {
   align-items: center;
   cursor: pointer;
 }
+.waris-option.royal-option {
+  margin-inline-start: 1.5rem;
+}
 .waris-option:has(:checked) {
   background: #ffda8e12;
   border-color: var(--gold);

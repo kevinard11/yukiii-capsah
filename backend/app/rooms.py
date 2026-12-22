@@ -64,6 +64,75 @@ def leaderboard(conn):
     return [{"name": name, "games": games, "wins": wins} for name, games, wins in rows]
 
 
+def tick(state, allow_auto=True):
+    # Meja lama masih menyimpan pembanding full house tiga elemen.
+    top = state["top"]
+    if top and top["key"][0] == 30 and len(top["key"]) == 3:
+        top["key"] = classify([face for _, face in top["moves"]])
+    return repair_offer(state) or (allow_auto and auto_turn(state))
+
+
+def removed_view(code, state):
+    return {
+        "code": code,
+        "done": True,
+        "removed": True,
+        "history": [],
+        "hand": [],
+        "names": [],
+        "version": len(state["history"]),
+    }
+
+
+def waiting_view(state):
+    if state.get("stopped"):
+        return {
+            "done": True,
+            "stopped": True,
+            "names": state["names"],
+            "history": [],
+            "hand": [],
+        }
+    elif state.get("lobby"):
+        return {
+            "lobby": True,
+            "openingName": state.get("openingName"),
+            "clubTitle": state.get("clubTitle"),
+            "names": state["names"],
+            "players": state["rules"]["players"],
+        }
+
+
+def read_table(code, uid):
+    """Ambil satu keadaan meja per interval, termasuk transisi otomatis."""
+    with db.begin() as conn:
+        row = conn.execute(
+            text("SELECT members,state FROM rooms WHERE code=:c FOR UPDATE"),
+            {"c": code},
+        ).first()
+        require(row, "Meja tidak ditemukan.")
+        members, state = row
+        require(uid in members, "Sesi berakhir. Silakan masuk kembali.")
+        if not state.get("lobby") and not state.get("stopped") and tick(state):
+            clubs.award(conn, state, members)
+            save(conn, code, members, state)
+        return members, state
+
+
+def seat_view(code, uid, members, state):
+    # Jangan pernah mengirim keadaan bersama langsung ke WebSocket.
+    require(uid in members, "Sesi berakhir. Silakan masuk kembali.")
+    seat = members.index(uid)
+    if seat in state.get("kicked", []):
+        return removed_view(code, state)
+    owner = seat == state.get("host", 0) and not uid.startswith("guest-") and not state.get("local")
+    if state.get("stopped") or state.get("lobby"):
+        data = waiting_view(state)
+    else:
+        data = view(state, state["turn"] if state.get("local") else seat)
+    return dict(code=code, owner=owner, **data)
+
+
 def process(user, a):
     uid, name = user
     guest = uid.startswith("guest-")
@@ -178,15 +247,7 @@ def process(user, a):
         owner = seat == state.get("host", 0) and not guest and not state.get("local")
         if seat in state.get("kicked", []):
             require(a.action in ("read", "join"), "Anda sudah dikeluarkan.")
-            return {
-                "code": code,
-                "done": True,
-                "removed": True,
-                "history": [],
-                "hand": [],
-                "names": [],
-                "version": len(state["history"]),
-            }
+            return removed_view(code, state)
         if a.action == "stop":
             require(
                 owner and not state.get("done") and not state.get("ballot"),
@@ -199,31 +260,13 @@ def process(user, a):
                 results=["Dihentikan"] * len(state["names"]),
             )
             dirty = True
-        if state.get("stopped"):
-            data = {
-                "done": True,
-                "stopped": True,
-                "names": state["names"],
-                "history": [],
-                "hand": [],
-            }
-        elif state.get("lobby"):
-            data = {
-                "lobby": True,
-                "openingName": state.get("openingName"),
-                "clubTitle": state.get("clubTitle"),
-                "names": state["names"],
-                "players": state["rules"]["players"],
-            }
+        if state.get("stopped") or state.get("lobby"):
+            data = waiting_view(state)
         else:
             if dirty:
                 prepare(state)
             else:
-                # Meja lama masih menyimpan pembanding full house tiga elemen.
-                top = state["top"]
-                if top and top["key"][0] == 30 and len(top["key"]) == 3:
-                    top["key"] = classify([face for _, face in top["moves"]])
-                dirty = repair_offer(state) or (a.action != "chat" and auto_turn(state))
+                dirty = tick(state, a.action != "chat")
             if state.get("local"):
                 seat = state["turn"]
             reveal = False
@@ -365,6 +408,7 @@ def process(user, a):
                                 {**state["rules"], "level": "medium"},
                                 a.offset,
                                 bool(state.get("reactions")),
+                                raise_only=seat in state["leaders"],
                             )
                         }
                     else:

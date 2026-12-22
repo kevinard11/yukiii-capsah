@@ -105,6 +105,7 @@ const rules = reactive({
   left: false,
   shuffle: false,
   bomb: true,
+  royal_bomb: false,
   waris: false,
   offer_mode: "auto",
   no_two: true,
@@ -178,7 +179,10 @@ watch(
   () => {
     opened.value = -1;
     voter.value = undefined;
-    if (panel.value === "Joker") panel.value = "";
+    if (panel.value === "Joker" && !g.value?.hand.includes(joker.value)) {
+      pendingJokers = [];
+      panel.value = "";
+    }
   },
 );
 watch(
@@ -252,6 +256,25 @@ function place(p: number) {
 function move(c: number) {
   return selected.value.find((m) => m[0] === c);
 }
+let pendingJokers: number[] = [];
+function useCards(cards: number[]) {
+  store.cancelHint();
+  selected.value = cards
+    .filter((id) => !isJoker(id))
+    .map((id) => [id, id % 54]);
+  pendingJokers = cards.filter(isJoker);
+  nextJoker();
+}
+function nextJoker() {
+  const id = pendingJokers.shift();
+  if (id === undefined) {
+    panel.value = "";
+    return;
+  }
+  joker.value = id;
+  face.value = 0;
+  panel.value = "Joker";
+}
 function choose(c: number) {
   if (g.value?.offer) {
     if (!myTurn.value || g.value.offer.card) return;
@@ -268,9 +291,8 @@ function choose(c: number) {
   if (move(c)) selected.value = selected.value.filter((m) => m[0] !== c);
   else if (selected.value.length < 5) {
     if (isJoker(c)) {
-      joker.value = c;
-      face.value = 0;
-      panel.value = "Joker";
+      pendingJokers = [c];
+      nextJoker();
     } else selected.value.push([c, c % 54]);
   }
 }
@@ -432,11 +454,31 @@ onUnmounted(() => clearInterval(clock));
             ></span
           >
         </label>
+        <label class="waris-option">
+          <input
+            type="checkbox"
+            v-model="rules.bomb"
+            @change="rules.royal_bomb = false"
+          />
+          <span>
+            <strong>BOM</strong>
+            <small
+              >Balas single 2 dengan empat kartu seangka bersimbol ♦ ♣ ♥
+              ♠.</small
+            >
+          </span>
+        </label>
+        <label v-if="rules.bomb" class="waris-option royal-option">
+          <input type="checkbox" v-model="rules.royal_bomb" />
+          <span>
+            <strong>BOM Royal Straight Flush</strong>
+            <small>Izinkan juga 10–J–Q–K–A satu simbol sebagai BOM.</small>
+          </span>
+        </label>
         <details>
           <summary>Aturan tambahan</summary>
           <div class="checks">
-            <label><input type="checkbox" v-model="rules.bomb" /> BOM</label
-            ><label
+            <label
               ><input type="checkbox" v-model="rules.shuffle" /> Kursi
               acak</label
             ><label
@@ -901,10 +943,15 @@ onUnmounted(() => clearInterval(clock));
               </p>
             </div>
           </section>
+          <strong v-if="g.raiseOnly"
+            >Nilai seri · Naikkan kartu atau lewat. Suit jika semua
+            lewat.</strong
+          >
           <PlayerHand
             v-if="!g.duel.length"
             :key="g.me"
             @choose="choose"
+            @use-cards="useCards"
             @hide="hidden = true"
           />
           <div v-if="g.offer" class="controls">
@@ -1131,7 +1178,7 @@ onUnmounted(() => clearInterval(clock));
           class="gold full"
           @click="
             selected.push([joker, face]);
-            panel = '';
+            nextJoker();
           "
         >
           Gunakan {{ label(face) }}

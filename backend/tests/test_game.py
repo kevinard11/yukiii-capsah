@@ -98,6 +98,7 @@ def test_bot_completion(players, decks):
                     g["top"],
                     g["rules"],
                     bomb_only=bool(g.get("reactions")),
+                    raise_only=p in g["leaders"],
                 ),
             )
     pytest.fail("Meja tidak selesai")
@@ -110,6 +111,10 @@ def test_duel_secret():
     play(g, 1, [(54, 0)])
     play(g, 2, [])
     play(g, 3, [])
+    for seat in (0, 1):
+        assert not g["duel"] and g["turn"] == seat
+        play(g, seat, [])
+    assert g["duel"] == [0, 1]
     play(g, 0, [], 0)
     assert "secret_sign" not in view(g, 1)
     play(g, 1, [], 1)
@@ -462,3 +467,36 @@ def test_private_bomb_and_hidden_decline():
     assert not view(g, 2)["bombHint"]
     assert view(g, 2)["history"] == snapshot["history"]
     assert view(g, 2)["version"] == len(g["history"])
+
+
+@pytest.mark.parametrize("raiser", [0, 1, None])
+def test_last_two_can_raise_before_duel(raiser):
+    g = create(dict(RULES, decks=3), ["A", "B"], 2)
+    g["hands"] = [[0, 108, 4], [54, 8, 12]]
+    play(g, 0, [(0, 0)])
+    play(g, 1, [(54, 0)])
+    with pytest.raises(ValueError, match="Naikkan"):
+        play(g, 0, [(108, 0)])
+    assert hint(g["hands"][0], g["top"], g["rules"], raise_only=True) == [(4, 4)]
+    for p in (0, 1):
+        assert g["turn"] == p and view(g, p)["raiseOnly"]
+        assert not g["duel"]
+        if p == raiser:
+            card = 4 if p == 0 else 8
+            play(g, p, [(card, card)])
+            assert not g["duel"]
+            if p == 0:
+                assert g["turn"] == 1
+                play(g, 1, [])
+            assert g["turn"] == p and g["round"] == 2
+            return
+        play(g, p, [])
+    assert g["duel"] == [0, 1]
+
+
+def test_mixed_physical_and_personal_decks():
+    g = create(dict(RULES, decks=3), ["A", "B"], 2)
+    g["hands"] = [[0, 54, 110, 8], [5, 7]]
+    g["groups"] = {"0": {"0": 1, "54": 2}}
+    play(g, 0, [(0, 0), (54, 0), (110, 2)])
+    assert g["hands"][0] == [8] and g["round"] == 2

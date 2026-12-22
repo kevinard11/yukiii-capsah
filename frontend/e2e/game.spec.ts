@@ -140,3 +140,34 @@ test("Aturan Capsah dapat dibaca, dicari, dan ditutup di ponsel dan desktop", as
   await page.keyboard.press("Escape");
   await expect(guide).toHaveCount(0);
 });
+
+test("Pilihan BOM royal bergantung pada sakelar BOM meja", async ({ page }) => {
+  const base = process.env.BASE || "http://localhost:5186";
+  await page.goto(base);
+  const board = isEmbedded(page.url())
+    ? page.frameLocator('iframe[title="Capsah"]')
+    : page;
+  const bomb = board.getByRole("checkbox", { name: /^BOM Balas/ });
+  const royal = board.getByRole("checkbox", {
+    name: /BOM Royal Straight Flush/,
+  });
+  await expect(bomb).toBeChecked();
+  await expect(royal).not.toBeChecked();
+  await royal.check();
+  await bomb.uncheck();
+  await expect(royal).toHaveCount(0);
+  await bomb.check();
+  await expect(royal).not.toBeChecked();
+  await royal.check();
+  const request = page.waitForRequest(
+    (r) =>
+      r.method() === "POST" &&
+      r.url().endsWith("/api/capsah-banting") &&
+      r.postDataJSON().action === "new",
+  );
+  await board.getByText("Main dengan bot").click();
+  expect((await request).postDataJSON().rules).toMatchObject({
+    bomb: true,
+    royal_bomb: true,
+  });
+});
