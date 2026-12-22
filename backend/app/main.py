@@ -80,6 +80,7 @@ class Action(BaseModel):
         "chat",
         "skip",
     ]
+    first_member: str = Field("", max_length=24)
     club: str = Field("", max_length=12)
     ticket: str = Field("", max_length=32)
     title: str = Field("", max_length=40)

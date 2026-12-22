@@ -236,7 +236,10 @@ test("Anggota memilih ruang grup dari lobi tanpa mengisi kode", async ({
     joined: true,
     owner: false,
     requests: [],
-    members: [{ name: "Dian", score: 8 }],
+    members: [
+      { name: "Dian", score: 8, memberKey: "dian" },
+      { name: "Ari", score: 0, memberKey: "ari" },
+    ],
   };
   const rooms = ["ROOM000001", "ROOM000002"].map((code, i) => ({
     code,
@@ -281,6 +284,13 @@ test("Anggota memilih ruang grup dari lobi tanpa mengisi kode", async ({
   await panel.getByText("Buat ruang", { exact: true }).click();
   await expect(page.getByText("Level bot")).toHaveCount(0);
   await expect(page.getByText("Buka ruang grup")).toBeVisible();
+  await expect(page.locator("#first option")).toHaveText([
+    "3 tertinggi",
+    "Dian",
+    "Ari",
+  ]);
+  await page.locator("#first").selectOption({ label: "Ari" });
+  await expect(page.locator("#first")).toHaveValue("ari");
   await page.getByText("Batal", { exact: true }).click();
   await expect(panel.locator(".room")).toHaveCount(2, { timeout: 10000 });
   await expect(panel.getByText("Kembali ke ruang")).toBeVisible();

@@ -80,6 +80,9 @@ async function submit(action: string, club = "", ticket = "") {
             <div v-for="room in club.rooms" :key="room.code" class="row room">
               <div>
                 <b>Meja {{ room.host }}</b>
+                <small v-if="room.openingName"
+                  >Pembuka · {{ room.openingName }}</small
+                >
                 <small
                   >Ruang <code>{{ room.code }}</code></small
                 >
@@ -90,10 +93,16 @@ async function submit(action: string, club = "", ticket = "") {
               </div>
               <button
                 class="gold"
-                :disabled="store.busy"
+                :disabled="store.busy || room.reserved"
                 @click="join(room.code)"
               >
-                {{ room.seated ? "Kembali ke ruang" : "Gabung" }}
+                {{
+                  room.seated
+                    ? "Kembali ke ruang"
+                    : room.reserved
+                      ? "Kursi dicadangkan"
+                      : "Gabung"
+                }}
               </button>
             </div>
             <details open>

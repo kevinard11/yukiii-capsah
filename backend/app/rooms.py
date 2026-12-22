@@ -110,6 +110,17 @@ def process(user, a):
                 )
             code = secrets.token_hex(5).upper()
             rules = a.rules.model_dump()
+            require(
+                not a.first_member or (lobby and a.club),
+                "Pembuka grup hanya untuk ruang grup.",
+            )
+            title = clubs.membership(conn, a.club, uid) if lobby and a.club else None
+            opener = (
+                clubs.opener(conn, a.club, a.first_member) if a.first_member else None
+            )
+            if opener:
+                # Validasi dek sebagai pembuka manual. Kursi asli baru diketahui saat meja penuh.
+                rules["first"] = 0
             members = [uid]
             names = [name] + bots[: rules["players"] - 1]
             if a.action == "local":
@@ -127,9 +138,11 @@ def process(user, a):
             if lobby:
                 state = {"lobby": True, "names": [name], "rules": rules}
                 if a.club:
-                    state.update(
-                        club=a.club, clubTitle=clubs.membership(conn, a.club, uid)
-                    )
+                    state.update(club=a.club, clubTitle=title)
+                    if opener:
+                        state.update(
+                            openingAccount=opener.account, openingName=opener.nickname
+                        )
             dirty = True
         else:
             row = conn.execute(
@@ -145,9 +158,16 @@ def process(user, a):
                 )
                 if state.get("club"):
                     clubs.membership(conn, state["club"], uid)
+                first = state.get("openingAccount")
+                require(
+                    not clubs.reserved(first, members, state["rules"]["players"], uid),
+                    "Kursi terakhir dicadangkan untuk pembuka.",
+                )
                 members.append(uid)
                 state["names"].append(name)
                 if len(members) == state["rules"]["players"]:
+                    if first:
+                        state["rules"]["first"] = members.index(first)
                     game = create(state["rules"], state["names"], len(members))
                     if state.get("club"):
                         game.update(club=state["club"], clubTitle=state["clubTitle"])
@@ -190,6 +210,7 @@ def process(user, a):
         elif state.get("lobby"):
             data = {
                 "lobby": True,
+                "openingName": state.get("openingName"),
                 "clubTitle": state.get("clubTitle"),
                 "names": state["names"],
                 "players": state["rules"]["players"],
