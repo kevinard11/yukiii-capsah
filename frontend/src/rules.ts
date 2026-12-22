@@ -57,7 +57,7 @@ export const chapters: Chapter[] = [
       },
       {
         title: "Kursi dan pembuka",
-        text: "Pilih arah kanan atau kiri. Atur urutan kursi sendiri atau aktifkan Kursi acak. Tentukan pembuka secara manual atau gunakan pemegang 3 tertinggi. Jika ada salinan identik, kursi pertama sesuai urutan main membuka. Jika semua 3 dibuang, pilih pembuka manual.",
+        text: "Pilih arah kanan atau kiri. Atur urutan kursi sendiri atau aktifkan Kursi acak. Tentukan pembuka secara manual atau gunakan pemegang 3 tertinggi. Jika ada salinan identik, kursi pertama sesuai urutan main membuka. Jika semua 3 dibuang, pilih pembuka manual. Di ruang grup, pilih 3 tertinggi atau nama anggota yang akan bermain pertama. Jika anggota pilihan belum masuk, kursi terakhir dicadangkan untuknya. Pengacakan kursi tidak mengubah pilihan ini.",
       },
       {
         title: "Persiapan dan timer",

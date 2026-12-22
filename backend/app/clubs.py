@@ -19,6 +19,27 @@ def membership(conn, club, uid):
     return row
 
 
+def opener(conn, club, key):
+    # Tiket anggota yang sudah disetujui menjadi penanda lokal grup, tanpa membuka ID akun.
+    member = conn.execute(
+        text("""SELECT account, nickname FROM club_members
+        WHERE club=:club AND approved AND ticket=:key"""),
+        {"club": club, "key": key},
+    ).first()
+    require(member, "Pilih pembuka dari anggota grup yang sudah disetujui.")
+    return member
+
+
+def reserved(first, members, capacity, uid):
+    return bool(
+        first
+        and first not in members
+        and uid != first
+        and uid not in members
+        and len(members) == capacity - 1
+    )
+
+
 def clubs_for(conn, uid):
     rows = conn.execute(
         text("""SELECT c.code,c.title,c.owner_id=:uid AS owner, mine.approved AS joined,
@@ -43,7 +64,9 @@ def clubs_for(conn, uid):
             },
         )
         if r.approved:
-            club["members"].append({"name": r.nickname, "score": r.score})
+            club["members"].append(
+                {"name": r.nickname, "score": r.score, "memberKey": r.ticket}
+            )
         elif r.ticket:
             club["requests"].append({"name": r.nickname, "ticket": r.ticket})
     approved = [code for code, c in clubs.items() if c["joined"]]
@@ -54,16 +77,23 @@ def clubs_for(conn, uid):
             SELECT state->>'club' AS club, code, state->'names'->>0 AS host,
                    jsonb_array_length(members) AS occupied,
                    (state->'rules'->>'players')::int AS capacity,
-                   members ? CAST(:uid AS text) AS seated
+                   members, state->>'openingAccount' AS opener,
+                   state->>'openingName' AS "openingName"
             FROM rooms
             WHERE state->>'club' = ANY(:approved) AND state->>'lobby'='true'
               AND jsonb_array_length(members) < (state->'rules'->>'players')::int
             ORDER BY updated_at DESC
         """),
-            {"uid": uid, "approved": approved},
+            {"approved": approved},
         )
         for room in rooms.mappings():
-            clubs[room["club"]]["rooms"].append(dict(room))
+            info = dict(room)
+            members = info.pop("members")
+            info["seated"] = uid in members
+            info["reserved"] = reserved(
+                info.pop("opener"), members, info["capacity"], uid
+            )
+            clubs[room["club"]]["rooms"].append(info)
     return list(clubs.values())
 
 

@@ -143,3 +143,59 @@ def test_kick_anonymous_unanimous_and_one_per_opponent():
     assert act(a, "read", code=code)["removed"]
     with pytest.raises(ValueError):
         act(a, "chat", code=code, message="sudah keluar")
+
+
+def test_group_opener_follows_account_and_reserves_last_seat():
+    owner, host, target, pending, _ = players()
+    club = act(owner, "club_create", title="Tim")["clubs"][0]["code"]
+    for user in (host, target, pending):
+        act(user, "club_request", club=club)
+        ticket = act(owner, "club_list")["clubs"][0]["requests"][0]["ticket"]
+        if user != pending:
+            act(owner, "club_approve", club=club, ticket=ticket)
+    group = act(host, "club_list")["clubs"][0]
+    keys = {m["name"]: m["memberKey"] for m in group["members"]}
+    assert set(keys) == set("ABC")
+    with pytest.raises(ValueError):
+        act(host, "room", club=club, first_member=ticket)
+    with pytest.raises(ValueError):
+        act(host, "room", first_member=keys["C"])
+    other = act(host, "club_create", title="Tim lain")["clubs"]
+    with pytest.raises(ValueError):
+        act(
+            host,
+            "room",
+            club=next(g["code"] for g in other if g["code"] != club),
+            first_member=keys["C"],
+        )
+    for first, order in [
+        (target, (owner, target)),
+        (target, (target, owner)),
+        (host, (owner, target)),
+    ]:
+        lobby = act(
+            host,
+            "room",
+            club=club,
+            first_member=keys[first[1]],
+            rules={"players": 3, "seats": [2, 0, 1], "excluded": [0, 1, 2, 3]},
+        )
+        assert lobby["openingName"] == first[1] and first[0] not in str(lobby)
+        code = lobby["code"]
+        act(order[0], "join", code=code)
+        info = act(pending, "club_list")["clubs"][0]
+        assert not info["rooms"]
+        if first == target and order[1] == target:
+            assert act(owner, "club_list")["clubs"][0]["rooms"][0]["reserved"] is False
+            assert not act(target, "club_list")["clubs"][0]["rooms"][0]["reserved"]
+        act(order[1], "join", code=code)
+        for user in (host, *order):
+            result = act(user, "ready", code=code)
+        assert result["turn"] == (host, *order).index(first)
+    code = act(host, "room", club=club, first_member=keys["C"], rules={"players": 2})[
+        "code"
+    ]
+    assert act(owner, "club_list")["clubs"][0]["rooms"][0]["reserved"]
+    with pytest.raises(ValueError, match="dicadangkan"):
+        act(owner, "join", code=code)
+    assert act(target, "join", code=code)["preparing"]

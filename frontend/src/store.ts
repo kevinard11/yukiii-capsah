@@ -31,17 +31,20 @@ type Club = {
   title: string;
   joined: boolean;
   owner: boolean;
-  members: { name: string; score: number }[];
+  members: { memberKey: string; name: string; score: number }[];
   rooms: {
     code: string;
     host: string;
     occupied: number;
     capacity: number;
     seated: boolean;
+    reserved: boolean;
+    openingName?: string | null;
   }[];
   requests: { name: string; ticket: string }[];
 };
 type Game = {
+  openingName?: string | null;
   clubTitle?: string;
   removed?: boolean;
   kickTargets: number[];

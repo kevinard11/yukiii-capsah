@@ -13,6 +13,8 @@ nilai kartu. Kartu yang dikeluarkan manual tetap tidak ikut diacak.
 Pada mode manual, jumlah kartu
 harus habis dibagi. Posisi mengikuti urutan kursi pilihan atau acakan server.
 
+Di ruang grup, pilih 3 tertinggi atau nama anggota yang akan bermain pertama. Jika anggota pilihan belum masuk, kursi terakhir dicadangkan untuknya. Pengacakan kursi tidak mengubah pilihan ini.
+
 Pilih pembuka manual atau pemegang 3 tertinggi. Jika ada beberapa 3 tertinggi
 identik, kursi pertama dalam urutan bermain membuka. Mode otomatis menyisakan
 setidaknya satu 3 saat membuang sisa. Bila semua 3 dinonaktifkan, pilih manual.

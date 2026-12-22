@@ -19,6 +19,12 @@ const inGroups = computed(
   () => groupRoute.value && profile.value && !profile.value.guest,
 );
 const creating = ref<{ code: string; title: string }>();
+const firstMember = ref("");
+const groupMembers = computed(
+  () =>
+    profile.value?.clubs.find((c) => c.code === creating.value?.code)
+      ?.members ?? [],
+);
 const recent = computed(
   () => profile.value?.games.filter((item) => !item.clubTitle) ?? [],
 );
@@ -41,6 +47,7 @@ function back() {
   window.scrollTo(0, 0);
 }
 function configureGroup(group: { code: string; title: string }) {
+  firstMember.value = "";
   creating.value = group;
   window.scrollTo(0, 0);
 }
@@ -127,12 +134,15 @@ const hasThree = computed(() =>
     [0, 1, 2, 3].some((i) => !excluded.value.includes(c + i)),
   ),
 );
+const automaticOpening = computed(() =>
+  creating.value ? !firstMember.value : rules.first === -1,
+);
 const valid = computed(
   () =>
-    (hasThree.value || rules.first >= 0) &&
+    (hasThree.value || !automaticOpening.value) &&
     count.value >= rules.players &&
     (rules.auto || !rest.value) &&
-    rules.first < rules.players,
+    (!!creating.value || rules.first < rules.players),
 );
 const myTurn = computed(
   () =>
@@ -265,10 +275,12 @@ function choose(c: number) {
 }
 function start(action: string) {
   send(action, {
+    first_member: action === "room" && creating.value ? firstMember.value : "",
     club: action === "room" ? (creating.value?.code ?? "") : "",
     names: action === "local" ? names.value : [],
     rules: {
       ...rules,
+      first: creating.value ? -1 : rules.first,
       seats: seats.value,
       excluded: manualDiscards.value,
     },
@@ -385,7 +397,17 @@ onUnmounted(() => clearInterval(clock));
           </div>
           <div>
             <label for="first">Pembuka</label
-            ><select id="first" v-model="rules.first">
+            ><select v-if="creating" id="first" v-model="firstMember">
+              <option value="">3 tertinggi</option>
+              <option
+                v-for="member in groupMembers"
+                :key="member.memberKey"
+                :value="member.memberKey"
+              >
+                {{ member.name }}
+              </option>
+            </select>
+            <select v-else id="first" v-model="rules.first">
               <option :value="-1">3 tertinggi</option>
               <option v-for="n in rules.players" :key="n" :value="n - 1">
                 {{ n === 1 ? "Saya" : "Pemain " + n }}
@@ -472,7 +494,7 @@ onUnmounted(() => clearInterval(clock));
         </p>
         <p v-if="!valid">
           {{
-            !hasThree && rules.first === -1
+            !hasThree && automaticOpening
               ? "Semua 3 dibuang. Pilih pembuka manual."
               : "Sesuaikan kartu melalui Edit dek."
           }}
@@ -555,6 +577,7 @@ onUnmounted(() => clearInterval(clock));
     </section>
     <section v-else-if="g.lobby" class="setup waiting">
       <h2>Menunggu pemain</h2>
+      <p v-if="g.openingName">Pembuka · {{ g.openingName }}</p>
       <p v-if="g.clubTitle">Khusus anggota {{ g.clubTitle }}</p>
       <p v-if="g.clubTitle">
         Anggota bisa memilih meja ini di Grup saya lalu menekan Gabung tanpa
