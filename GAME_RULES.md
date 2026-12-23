@@ -120,7 +120,7 @@ semua kesempatan menimpa BOM selesai dan minimal dua pemain masih aktif.
 - Contoh enam pemain dengan A memainkan 2, lalu B, C dan D melakukan BOM
   berurutan. D mendapat #1, C #6, B #5 dan A #4. E dan F memperebutkan #2
   dan #3 melalui Charity.
-- Di Aturan tambahan, pilih timer lalu tentukan aksi saat waktu habis.
+- Di Atur meja, pilih Timer giliran lalu tentukan aksi saat waktu habis.
   Default Lewat memindahkan hak membuka ke pemain aktif berikutnya jika meja
   kosong. Setelah ada kartu, berlaku aturan lewat biasa. Opsi Mainkan kartu
   otomatis memilih langkah sah jika tersedia. Aturan khusus untuk penawaran,
