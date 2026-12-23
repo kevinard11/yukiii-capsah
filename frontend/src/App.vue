@@ -440,6 +440,37 @@ onUnmounted(() => clearInterval(clock));
             </select>
           </div>
         </div>
+        <label for="turn-timer">Timer giliran</label>
+        <select id="turn-timer" v-model="rules.seconds">
+          <option :value="0">Tanpa batas</option>
+          <option v-for="n in [15, 30, 60]" :key="n" :value="n">
+            {{ n }} detik
+          </option>
+        </select>
+        <fieldset class="timeout-actions" :disabled="!rules.seconds">
+          <legend>Saat waktu habis</legend>
+          <label>
+            <input
+              type="radio"
+              v-model="rules.timeout_action"
+              value="skip"
+              name="timeout-action"
+            />
+            Lewat
+          </label>
+          <label>
+            <input
+              type="radio"
+              v-model="rules.timeout_action"
+              value="auto"
+              name="timeout-action"
+            />
+            Mainkan kartu otomatis
+          </label>
+        </fieldset>
+        <small v-if="!rules.seconds" class="timer-help">
+          Pilih 15, 30, atau 60 detik untuk mengaktifkan pilihan ini.
+        </small>
         <label for="offer-mode">Jika penawaran disetujui</label>
         <select id="offer-mode" v-model="rules.offer_mode">
           <option value="auto">Buka otomatis dengan kartu tawaran</option>
@@ -507,21 +538,6 @@ onUnmounted(() => clearInterval(clock));
               </button>
             </div>
           </div>
-          <label
-            >Timer giliran<select v-model="rules.seconds">
-              <option :value="0">Tanpa batas</option>
-              <option v-for="n in [15, 30, 60]" :key="n" :value="n">
-                {{ n }} detik
-              </option>
-            </select></label
-          >
-          <label v-if="rules.seconds">
-            Saat waktu habis
-            <select v-model="rules.timeout_action">
-              <option value="skip">Lewat</option>
-              <option value="auto">Mainkan kartu otomatis</option>
-            </select>
-          </label>
         </details>
         <button
           v-if="rest"

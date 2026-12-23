@@ -815,3 +815,46 @@ aside {
 .offer-panel strong { color: var(--gold); }
 .offer-panel p { margin: 4px 0; font-size: 14px; }
 .offer-card { --cw: 64px; flex-shrink: 0; }
+
+.timeout-actions {
+  margin: 14px 0 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.timeout-actions legend {
+  padding: 0 0 7px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.timeout-actions label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  padding: 9px 10px;
+  border: 1px solid #b1d4bf52;
+  border-radius: 10px;
+  cursor: pointer;
+}
+.timeout-actions input {
+  margin: 0;
+  accent-color: var(--gold);
+}
+.timeout-actions:enabled label:has(:checked) {
+  border-color: var(--gold);
+  color: var(--gold);
+  background: #ffce6812;
+}
+.timeout-actions:disabled label {
+  cursor: default;
+  color: #bdcdc4;
+}
+.timer-help {
+  display: block;
+  margin-top: 6px;
+  color: #bdcdc4;
+}
