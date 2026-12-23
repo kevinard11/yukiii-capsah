@@ -252,7 +252,7 @@ export const chapters: Chapter[] = [
       },
       {
         title: "Petunjuk",
-        text: "Tekan Petunjuk untuk melihat saran yang sah. Tekan Petunjuk lain untuk berganti kombinasi. Matikan petunjuk mengembalikan pilihan awal.",
+        text: "Saat persiapan, tekan Petunjuk untuk menyorot kombinasi dari dek utama, meski kamu bukan pembuka. Tekan + Dek baru untuk memisahkannya atau Susun untuk mengatur posisi. Dek yang sudah dipisah tidak ikut disarankan lagi selama persiapan. Saat bermain, tekan Petunjuk untuk melihat langkah yang sah. Tekan Petunjuk lain untuk berganti kombinasi. Matikan petunjuk mengembalikan pilihan awal.",
       },
       {
         title: "Privasi dan peringatan",

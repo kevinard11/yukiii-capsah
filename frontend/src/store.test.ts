@@ -47,3 +47,41 @@ it("mempertahankan pilihan Joker ketika lawan bermain dan menghapus kartu yang s
   });
   expect(store.selected).toEqual([[3, 3]]);
 });
+
+it("mengembalikan pilihan manual saat persiapan selesai tanpa perubahan versi", async () => {
+  setActivePinia(createPinia());
+  const store = useTable();
+  const initial = {
+    code: "prep",
+    me: 1,
+    turn: 0,
+    hand: [0, 1, 8],
+    version: 0,
+    history: [],
+    preparing: 100,
+  };
+  const responses = [
+    initial,
+    {
+      hint: [
+        [0, 0],
+        [1, 1],
+      ],
+    },
+    { ...initial, preparing: undefined },
+  ];
+  vi.stubGlobal("fetch", async () => ({
+    ok: true,
+    json: async () => responses.shift(),
+  }));
+  await store.send("ready");
+  store.selected = [[8, 8]];
+  await store.send("hint");
+  expect(store.selected).toEqual([
+    [0, 0],
+    [1, 1],
+  ]);
+  await store.send("ready");
+  expect(store.hintIndex).toBe(0);
+  expect(store.selected).toEqual([[8, 8]]);
+});

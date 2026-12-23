@@ -133,6 +133,10 @@ semua kesempatan menimpa BOM selesai dan minimal dua pemain masih aktif.
 
 - Setelah pembagian, semua pemain punya 60 detik untuk menata kartu. Timer
   giliran baru berjalan setelah waktu habis atau semua peserta menekan Siap.
+  Selama persiapan, Petunjuk menyorot kartu dari dek utama sendiri tanpa
+  mengubah giliran atau status Siap. Pilih Petunjuk lain untuk ganti kombinasi,
+  + Dek baru untuk memisahkannya, atau Susun untuk mengatur posisi. Matikan
+  petunjuk mengembalikan pilihan semula. Pada perangkat bersama buka kartu dulu.
   Bot otomatis siap. Pada satu perangkat, satu konfirmasi berlaku untuk meja.
 - Pilih Susun, tandai kartu lalu pilih + Dek baru. Dek baru tampil di samping
   Utama. Seret kartu antardek atau pilih Pindah ke untuk mengembalikan kartu ke Utama. Selesai mengakhiri

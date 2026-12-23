@@ -26,6 +26,15 @@ def test_private_match(monkeypatch):
     try:
         other = process(b, Action(action="join", code=code))
         assert other["preparing"] and not other["deadline"]
+        # Pemain kedua boleh meminta saran sebelum giliran pembuka.
+        request = Action(action="hint", code=code, version=0)
+        card = other["hand"][0]
+        assert process(b, request)["hint"] == [(card, card)]
+        grouped = process(b, Action(action="group", code=code, version=0, order=[card], group=1))
+        assert grouped["preparing"] == other["preparing"] and not grouped["ready"]
+        assert not grouped["history"] and grouped["turn"] == 0
+        assert process(b, request)["hint"] == []
+        assert process(a, request)["hint"][0][0] != card
         process(a, Action(action="ready", code=code))
         with pytest.raises(ValueError, match="persiapan"):
             process(a, Action(action="play", code=code, version=0))
@@ -70,6 +79,8 @@ def test_handoff_and_stop(monkeypatch):
     )
     assert not start["hand"] and "hands" not in start
     code = start["code"]
+    with pytest.raises(ValueError, match="Buka kartu"):
+        process(guest, Action(action="hint", code=code, version=0))
     process(guest, Action(action="ready", code=code))
     with pytest.raises(ValueError, match="Buka kartu"):
         process(guest, Action(action="hint", code=code, version=0))

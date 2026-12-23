@@ -118,6 +118,7 @@ export const useTable = defineStore("table", () => {
     const prev = game.value;
     if (prev && prev.code === g.code && prev.version > g.version) return;
     const sameSeat = prev?.code === g.code && prev.me === g.me;
+    if (sameSeat && prev.preparing && !g.preparing) cancelHint();
     const events =
       sameSeat && g.version > prev.version
         ? g.history.slice(prev.history.length)
@@ -197,6 +198,7 @@ export const useTable = defineStore("table", () => {
   async function send(action: string, body: Record<string, unknown> = {}) {
     if (busy.value) return;
     const version = game.value?.version;
+    const preparing = game.value?.preparing;
     busy.value = true;
     error.value = "";
     try {
@@ -233,13 +235,21 @@ export const useTable = defineStore("table", () => {
         return;
       }
       if (data.hint) {
-        if (version !== game.value?.version) return;
+        // Persiapan bisa berakhir tanpa mengubah versi riwayat.
+        if (
+          version !== game.value?.version ||
+          preparing !== game.value?.preparing
+        )
+          return;
         if (data.hint.length) {
           if (!hintIndex.value) previous = selected.value.slice();
           hintIndex.value++;
           selected.value = data.hint;
         }
-        if (!data.hint.length) error.value = "Tidak ada saran. Coba lewat.";
+        if (!data.hint.length)
+          error.value = preparing
+            ? "Tidak ada saran lagi di dek utama."
+            : "Tidak ada saran. Coba lewat.";
         return;
       }
       update(data);

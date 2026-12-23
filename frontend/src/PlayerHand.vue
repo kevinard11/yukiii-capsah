@@ -28,8 +28,9 @@ const nextDeck = computed(() =>
   ),
 );
 async function separate(group: number) {
-  await store.send("group", { order: picked.value, group });
+  await store.send("group", { order: selection.value, group });
   if (!store.error) {
+    if (store.game?.preparing) store.cancelHint();
     clear();
   }
 }
@@ -122,8 +123,16 @@ function toggleArrange() {
     else
       store.error = "Susunan disimpan. Pilih maksimal 5 kartu untuk dimainkan.";
   }
+  const suggested =
+    !arranging.value && store.game?.preparing && store.hintIndex
+      ? selection.value
+      : [];
   arranging.value = !arranging.value;
   clear();
+  if (suggested.length) {
+    picked.value = suggested;
+    store.cancelHint();
+  }
   mode.value = "manual";
 }
 function click(c: number, i: number) {
@@ -295,6 +304,29 @@ function destination(event: DragEvent, index: number) {
         />
       </button>
     </div>
+  </div>
+  <div
+    v-if="store.game?.preparing && !arranging && hand.length"
+    class="controls"
+  >
+    <button :disabled="store.busy" @click="store.send('hint')">
+      ✧ {{ store.hintIndex ? "Petunjuk lain" : "Petunjuk" }}
+    </button>
+    <button
+      v-if="store.hintIndex && selection.length && nextDeck"
+      class="gold"
+      :disabled="store.busy"
+      @click="separate(nextDeck)"
+    >
+      + Dek baru
+    </button>
+    <button
+      v-if="store.hintIndex"
+      :disabled="store.busy"
+      @click="store.cancelHint"
+    >
+      Matikan petunjuk
+    </button>
   </div>
 </template>
 <style scoped>
