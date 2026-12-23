@@ -120,7 +120,11 @@ semua kesempatan menimpa BOM selesai dan minimal dua pemain masih aktif.
 - Contoh enam pemain dengan A memainkan 2, lalu B, C dan D melakukan BOM
   berurutan. D mendapat #1, C #6, B #5 dan A #4. E dan F memperebutkan #2
   dan #3 melalui Charity.
-- Timer menjalankan aksi otomatis saat waktunya habis. Perkembangan bot dan
+- Di Aturan tambahan, pilih timer lalu tentukan aksi saat waktu habis.
+  Default Lewat memindahkan hak membuka ke pemain aktif berikutnya jika meja
+  kosong. Setelah ada kartu, berlaku aturan lewat biasa. Opsi Mainkan kartu
+  otomatis memilih langkah sah jika tersedia. Aturan khusus untuk penawaran,
+  WARIS, suit dan gagal tutup dengan 2 tetap berlaku. Perkembangan bot dan
   timer diperiksa saat meja terhubung atau dibuka kembali.
 - Klasemen mencatat kemenangan multiplayer berdasarkan peringkat #1. Ini statistik permainan bebas, tanpa rating.
 
@@ -129,6 +133,10 @@ semua kesempatan menimpa BOM selesai dan minimal dua pemain masih aktif.
 
 - Setelah pembagian, semua pemain punya 60 detik untuk menata kartu. Timer
   giliran baru berjalan setelah waktu habis atau semua peserta menekan Siap.
+  Selama persiapan, Petunjuk menyorot kartu dari dek utama sendiri tanpa
+  mengubah giliran atau status Siap. Pilih Petunjuk lain untuk ganti kombinasi,
+  + Dek baru untuk memisahkannya, atau Susun untuk mengatur posisi. Matikan
+  petunjuk mengembalikan pilihan semula. Pada perangkat bersama buka kartu dulu.
   Bot otomatis siap. Pada satu perangkat, satu konfirmasi berlaku untuk meja.
 - Pilih Susun, tandai kartu lalu pilih + Dek baru. Dek baru tampil di samping
   Utama. Seret kartu antardek atau pilih Pindah ke untuk mengembalikan kartu ke Utama. Selesai mengakhiri

@@ -49,6 +49,7 @@ class Rules(BaseModel):
     charity: bool = True
     no_two: bool = True
     seconds: int = Field(0, ge=0, le=180)
+    timeout_action: Literal["skip", "auto"] = "skip"
     level: Literal["easy", "medium", "hard", "expert"] = "medium"
 
 

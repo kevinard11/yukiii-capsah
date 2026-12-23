@@ -372,8 +372,18 @@ def process(user, a):
                     reveal = True
                     dirty = True
                 if a.action in TURN_ACTIONS:
-                    require(not state.get("preparing"), "Masih dalam persiapan.")
                     version = len(state["history"])
+                    if state.get("preparing"):
+                        require(a.action == "hint", "Masih dalam persiapan.")
+                        require(a.version == version, "Giliran sudah berubah.")
+                        # Setiap kursi boleh menyusun tangan sendiri sebelum giliran pertama.
+                        groups = state.get("groups", {}).get(str(seat), {})
+                        main = [c for c in state["hands"][seat] if str(c) not in groups]
+                        return {
+                            "hint": hint(
+                                main, None, {**state["rules"], "level": "medium"}, a.offset
+                            )
+                        }
                     if a.action in ("accept", "reject") and not state.get("local"):
                         # Kunci baris menyerialkan suara. Versi lama hanya sah untuk tawaran yang sama.
                         offer = state.get("offer") or {}

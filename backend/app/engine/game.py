@@ -552,6 +552,23 @@ def skip_early(g, p):
     )
 
 
+def timeout_skip(g, p):
+    hand = g["hands"][p]
+    blocked_two = len(hand) == 1 and hand[0] % 54 in range(48, 52) and g["rules"]["no_two"]
+    if g["top"] or blocked_two:
+        # Pakai aturan lewat biasa, termasuk reaksi BOM dan gagal tutup dengan 2.
+        play(g, p, [])
+        return
+
+    # Meja kosong belum memiliki pemimpin. Alihkan hak membuka saja,
+    # agar pemain tetap bisa membalas setelah kartu pertama keluar.
+    g["history"].append(
+        {"player": p, "round": g["round"], "moves": [], "label": "Waktu habis · Lewat"}
+    )
+    g["turn"] = cycle(g, p)[0]
+    clock(g)
+
+
 def auto_turn(g):
     if g["done"]:
         return False
@@ -576,6 +593,9 @@ def auto_turn(g):
         inherit(g, p, g["waris"][0], automatic=True)
     elif g["duel"]:
         play(g, p, [], rng.randrange(3))
+    # Ruang sebelum opsi ini ditambahkan tetap menggunakan aksi otomatis.
+    elif p < g["humans"] and g["rules"].get("timeout_action", "auto") == "skip":
+        timeout_skip(g, p)
     else:
         play(
             g,

@@ -500,3 +500,52 @@ def test_mixed_physical_and_personal_decks():
     g["groups"] = {"0": {"0": 1, "54": 2}}
     play(g, 0, [(0, 0), (54, 0), (110, 2)])
     assert g["hands"][0] == [8] and g["round"] == 2
+
+
+@pytest.mark.parametrize("action", ["skip", "auto", None])
+def test_timeout_with_legal_reply(action):
+    from app.engine.game import auto_turn
+
+    rules = dict(RULES, seconds=15)
+    if action is not None:
+        rules["timeout_action"] = action
+    g = create(rules, list("abc"), 3)
+    g["hands"] = [[0, 4], [8, 12], [16, 20]]
+    play(g, 0, [(0, 0)])
+    assert not auto_turn(g)
+    g.update(since=0, deadline=1)
+    assert auto_turn(g) and g["turn"] == 2
+    if action == "skip":
+        assert g["skip"] == [1] and g["hands"][1] == [8, 12]
+        play(g, 2, [])
+        assert g["round"] == 2 and g["turn"] == 0
+    else:
+        assert len(g["hands"][1]) == 1 and g["top"]["player"] == 1
+
+
+def test_default_timeout_passes_opening_in_seat_order():
+    from app.engine.game import auto_turn
+    from app.main import Rules
+
+    rules = Rules(players=3, seconds=15, left=True, first=0).model_dump()
+    assert rules["timeout_action"] == "skip"
+    g = create(rules, list("abc"), 3)
+    g["hands"] = [[0, 4], [8, 12], [16, 20]]
+    for expected in [2, 1, 0]:
+        g.update(since=0, deadline=1)
+        assert auto_turn(g) and g["turn"] == expected
+        assert not g["top"] and not g["skip"] and g["round"] == 1
+        assert not auto_turn(g)
+    assert g["hands"] == [[0, 4], [8, 12], [16, 20]]
+    assert len(g["history"]) == 3
+
+
+def test_skip_timeout_keeps_bot_playing_and_blocked_two_rule():
+    from app.engine.game import auto_turn
+
+    g = create(dict(RULES, seconds=15, timeout_action="skip"), list("abc"), 1)
+    g["hands"] = [[48], [8, 12], [16, 20]]
+    g.update(since=0, deadline=1)
+    assert auto_turn(g) and g["results"][0] == "Gagal tutup dengan 2"
+    g["since"] = 0
+    assert auto_turn(g) and g["top"]["player"] == 1

@@ -61,7 +61,7 @@ export const chapters: Chapter[] = [
       },
       {
         title: "Persiapan dan timer",
-        text: "Ada 60 detik untuk menata kartu. Permainan mulai lebih cepat jika semua menekan Siap. Bot otomatis siap. Pada satu perangkat cukup sekali konfirmasi. Pilih timer giliran 15, 30, 60 detik, atau tanpa batas. Saat waktu habis, sistem memilih langkah yang tersedia atau lewat. Waktu dan aksi bot diperiksa saat meja terhubung atau dibuka kembali.",
+        text: "Ada 60 detik untuk menata kartu. Permainan mulai lebih cepat jika semua menekan Siap. Bot otomatis siap. Pada satu perangkat cukup sekali konfirmasi. Pilih timer giliran 15, 30, 60 detik, atau tanpa batas. Jika timer aktif, pilihan awal adalah Lewat. Saat meja kosong, hak membuka berpindah ke pemain berikutnya. Setelah ada kartu di meja, kamu lewat sampai putaran selesai. Pilih Mainkan kartu otomatis agar sistem memainkan langkah yang tersedia atau lewat jika tidak ada. Waktu dan aksi bot diperiksa saat meja terhubung atau dibuka kembali.",
       },
     ],
   },
@@ -252,7 +252,7 @@ export const chapters: Chapter[] = [
       },
       {
         title: "Petunjuk",
-        text: "Tekan Petunjuk untuk melihat saran yang sah. Tekan Petunjuk lain untuk berganti kombinasi. Matikan petunjuk mengembalikan pilihan awal.",
+        text: "Saat persiapan, tekan Petunjuk untuk menyorot kombinasi dari dek utama, meski kamu bukan pembuka. Tekan + Dek baru untuk memisahkannya atau Susun untuk mengatur posisi. Dek yang sudah dipisah tidak ikut disarankan lagi selama persiapan. Saat bermain, tekan Petunjuk untuk melihat langkah yang sah. Tekan Petunjuk lain untuk berganti kombinasi. Matikan petunjuk mengembalikan pilihan awal.",
       },
       {
         title: "Privasi dan peringatan",
