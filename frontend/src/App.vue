@@ -110,6 +110,7 @@ const rules = reactive({
   offer_mode: "auto",
   no_two: true,
   seconds: 0,
+  timeout_action: "skip",
   level: "medium",
   auto: true,
   random_discard: false,
@@ -514,6 +515,13 @@ onUnmounted(() => clearInterval(clock));
               </option>
             </select></label
           >
+          <label v-if="rules.seconds">
+            Saat waktu habis
+            <select v-model="rules.timeout_action">
+              <option value="skip">Lewat</option>
+              <option value="auto">Mainkan kartu otomatis</option>
+            </select>
+          </label>
         </details>
         <button
           v-if="rest"
