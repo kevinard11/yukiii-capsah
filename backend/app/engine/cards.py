@@ -81,7 +81,7 @@ def validate(hand, moves, top, rules):
     return key
 
 
-def candidates(hand):
+def candidates(hand, sizes=range(1, 6)):
     """Bangun pola dari kelompok rank/suit, hindari enumerasi C(81,5)."""
     ranks, suits = defaultdict(list), defaultdict(list)
     jokers = []
@@ -90,28 +90,35 @@ def candidates(hand):
         if f >= 52:
             jokers.append(c)
         else:
-            ranks[f // 4].append((c, f))
-            suits[f % 4].append((c, f))
-            yield [(c, f)]
-    if jokers:
+            if 1 in sizes:
+                yield [(c, f)]
+            if len(sizes) > 1 or 1 not in sizes:
+                ranks[f // 4].append((c, f))
+            if 5 in sizes:
+                suits[f % 4].append((c, f))
+    if jokers and 1 in sizes:
         for f in range(52):
             yield [(jokers[0], f)]
+    if len(sizes) == 1 and 1 in sizes:
+        return
+    # Triple dan empat kartu juga diperlukan untuk menyusun kombinasi lima kartu.
+    groups = [n for n in (2, 3, 4) if n in sizes or (n >= 3 and 5 in sizes)]
     for r in range(13):
         group = ranks[r]
-        for size in (2, 3, 4):
+        for size in groups:
             natural = min(size, len(group))
             if natural + len(jokers) < size:
                 continue
             for last in range(max(natural - 1, 0), max(1, len(group))):
                 base = group[: natural - 1] + group[last : last + 1] if natural else []
                 run = base + [(c, 4 * r + 3) for c in jokers[: size - natural]]
-                if size < 4:
+                if size < 4 and size in sizes:
                     yield run
-                if size == 3:
+                if size == 3 and 5 in sizes:
                     for other, pair in list(ranks.items()):
                         if other != r and len(pair) >= 2:
                             yield run + pair[:2]
-                if size == 4:
+                if size == 4 and 5 in sizes:
                     extra = next((p[0] for k, p in ranks.items() if k != r and p), None)
                     # Beri opsi lima seangka tanpa menggunakan kartu fisik dua kali.
                     if extra:
@@ -120,10 +127,14 @@ def candidates(hand):
                         yield run + [next(p for p in group if p not in run)]
                     elif not extra and len(group) + len(jokers) >= 5:
                         yield run + [(jokers[4 - natural], 4 * r + 3)]
+        if 4 not in sizes:
+            continue
         unique = {f: c for c, f in group}
         missing = [f for f in range(r * 4, r * 4 + 4) if f not in unique]
         if len(missing) <= len(jokers):
             yield [(c, f) for f, c in unique.items()] + list(zip(jokers, missing))
+    if 5 not in sizes:
+        return
     for group in suits.values():
         if len(group) >= 5:
             yield group[:5]

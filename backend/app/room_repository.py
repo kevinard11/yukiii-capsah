@@ -62,9 +62,17 @@ class PostgresRooms:
             {"name": name, "games": games, "wins": wins} for name, games, wins in rows
         ]
 
+    def unchanged(self, code, stamp, uid):
+        # xmin berubah juga untuk chat dan susunan kartu yang tidak menambah riwayat.
+        return self.conn.scalar(
+            text("""SELECT xmin::text = :stamp AND members ? :uid
+                    FROM rooms WHERE code=:code"""),
+            {"code": code, "stamp": stamp, "uid": uid},
+        )
+
     def lock_room(self, code):
         row = self.conn.execute(
-            text("SELECT members,state FROM rooms WHERE code=:c FOR UPDATE"),
+            text("SELECT members,state,xmin::text FROM rooms WHERE code=:c FOR UPDATE"),
             {"c": code},
         ).first()
         require(row, "Meja tidak ditemukan.")

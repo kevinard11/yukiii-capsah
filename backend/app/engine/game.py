@@ -476,33 +476,41 @@ def play(g, p, moves, sign=None, propose=False):
 
 
 def hint(hand, top, rules, offset=0, bomb_only=False, raise_only=False):
+    owned = set(hand)
+    expert = rules["level"] == "expert"
+    unseen = [c for c in range(54 * rules["decks"]) if c not in owned] if expert else []
+
     def score(move):
         key = validate(hand, move, top, rules)
         if raise_only:
             require(key != top["key"], "Nilai harus lebih tinggi.")
-        left = set(hand) - {c for c, _ in move}
+        left = owned - {c for c, _ in move}
         stranded = blocked_two(left, rules)
         if rules["level"] in ("hard", "expert"):
             # Hindari memecah pasangan dan menghabiskan joker terlalu dini.
             groups = [c % 54 // 4 for c in left]
             singles = sum(groups.count(r) == 1 for r in set(groups))
             cost = singles + sum(c % 54 >= 52 for c, _ in move) * 2
-            if rules["level"] == "expert":
-                # Perkirakan risiko single dari sampel kartu tak terlihat.
-                unseen = [c for c in range(54 * rules["decks"]) if c not in hand]
-                if unseen and key[0] == 1:
-                    sample = rng.sample(unseen, min(24, len(unseen)))
-                    cost += sum(c % 54 > move[0][1] for c in sample) / len(sample)
+            # Sampel tetap diambil per langkah, hanya daftar kandidat yang dipakai ulang.
+            if unseen and key[0] == 1:
+                sample = rng.sample(unseen, min(24, len(unseen)))
+                cost += sum(c % 54 > move[0][1] for c in sample) / len(sample)
             return (stranded, bool(left), key[0] < 60, cost - len(move), key)
         return (stranded, -len(move) if rules["level"] != "easy" else len(move), key)
 
+    # Lewati ukuran yang pasti ditolak validate, kecuali saat BOM dapat menimpa.
+    sizes = {1, 2, 3, 4, 5}
+    if top:
+        sizes = {len(top["moves"])}
+        if rules["bomb"] and (top["key"][:2] == [1, 12] or top["key"][0] >= 60):
+            sizes.update((4, 5))
+    if bomb_only:
+        sizes.intersection_update((4, 5))
     options = {}
-    for move in candidates(hand):
+    for move in candidates(hand, sizes):
         try:
             value = score(move)
         except ValueError:
-            continue
-        if bomb_only and len(move) < 4:
             continue
         options[tuple(sorted(move))] = (value, move)
     if not options:

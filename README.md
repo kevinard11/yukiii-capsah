@@ -95,10 +95,14 @@ pengacakan server secara independen.
    classify mengembalikan daftar nilai yang dapat dibandingkan berurutan oleh Python.
 2. [game.py](backend/app/engine/game.py) mengurus pembagian, play, advance dan reset.
    hint hanya melihat kartu sendiri, meja dan aturan. Kandidat disusun per angka
-   dan simbol. Saran bersifat heuristik dan tidak mencakup semua kemungkinan.
+   dan simbol. Saat menjawab, mesin hanya membuat ukuran kombinasi yang
+   sesuai dengan meja, termasuk kemungkinan BOM. Bot Expert menghitung daftar
+   kartu yang belum terlihat sekali per permintaan dan mengambil sampel baru
+   untuk setiap single. Saran bersifat heuristik dan tidak mencakup semua kemungkinan.
 3. [rooms.py](backend/app/rooms.py) menghubungkan [RoomService](backend/app/room_service.py)
    dengan [repository PostgreSQL](backend/app/room_repository.py). Untuk meja yang sudah
-   ada, repository mengunci baris dengan `FOR UPDATE`. Perubahan skor grup dan
+   ada, aksi yang dapat mengubah permainan mengunci baris dengan `FOR UPDATE`.
+   Perubahan skor grup dan
    penyimpanan meja dalam JSONB memakai transaksi yang sama. [game_actions.py](backend/app/game_actions.py)
    memeriksa giliran dan versi langkah, lalu memanggil aturan permainan atau
    [chat](backend/app/chat.py). Fungsi `view` menyaring kartu dan pilihan suit.
@@ -107,8 +111,16 @@ pengacakan server secara independen.
    WebSocket /ws/capsah-banting/{kode} mengirim perubahan tampilan per pemain.
    Koneksi memeriksa perubahan tiap 0,8 detik. Dalam satu proses, pemain di
    meja yang sama berbagi pembacaan PostgreSQL hingga 0,7 detik. Aksi meja
-   meminta pembacaan baru. Server memeriksa keanggotaan dan menyusun tampilan
+   meminta pembacaan baru. Saat meja menunggu manusia tanpa timer, server
+   memeriksa keanggotaan dan versi baris PostgreSQL (`xmin`) sebelum membaca
+   ulang JSONB. Perubahan chat dan susunan kartu juga mengubah versi baris.
+   Persiapan, voting, giliran bot dan timer tetap diperiksa berkala.
+   Server memeriksa keanggotaan dan menyusun tampilan
    per kursi, lalu melepas data bersama saat koneksi terakhir ditutup.
+   Setiap proses menggunakan satu pool koneksi HTTP selama aplikasi hidup.
+   Cookie berasal dari permintaan pemain. Pool tidak menyimpan cookie balasan.
+   Pemeriksaan sesi dan izin tetap dilakukan pada setiap aksi pengguna yang
+   masuk, saat membuka WebSocket, dan setiap 15 detik selama terhubung.
    Pemeriksaan sesi diulang sekali jika koneksi gagal atau layanan memberi 5xx.
    Penolakan izin tetap berlaku. Gunakan satu replika awal.
 5. [store.ts](frontend/src/store.ts) menyimpan respons dan pilihan sementara.

@@ -6,6 +6,8 @@ import json
 import os
 import secrets
 import time
+from contextlib import asynccontextmanager
+from http.cookiejar import CookieJar, DefaultCookiePolicy
 from pathlib import Path
 from typing import Literal
 from urllib.parse import urlsplit
@@ -28,7 +30,25 @@ from .database import db
 from .rooms import process, read_table, seat_view
 from .suggestions import SuggestionRequest, suggestions
 
-app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+
+class RejectCookies(DefaultCookiePolicy):
+    # Koneksi boleh dipakai ulang, tetapi cookie hanya berasal dari permintaan pemain.
+    def set_ok(self, cookie, request):
+        return False
+
+
+@asynccontextmanager
+async def lifespan(app):
+    async with httpx.AsyncClient(
+        timeout=3,
+        trust_env=False,
+        cookies=CookieJar(policy=RejectCookies()),
+        limits=httpx.Limits(max_connections=100, max_keepalive_connections=10),
+    ) as client:
+        yield {"session_client": client}
+
+
+app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
 API = "/api/capsah-banting"
 SESSION = os.getenv("SESSION_URL")
 guest_cookie = "capsah_guest"
@@ -137,18 +157,17 @@ async def session_get(client, url, req):
 async def identity(req):
     if SESSION and any(k != guest_cookie for k in req.cookies):
         try:
-            async with httpx.AsyncClient(timeout=3, trust_env=False) as client:
-                res = await session_get(client, SESSION, req)
-                if res.status_code == 200:
-                    permissions = await session_get(
-                        client, SESSION.rsplit("/", 1)[0] + "/api/rbac/me", req
-                    )
-                    if permissions.status_code != 200 or not any(
-                        i["feature"] == "capsah" and i["action"] == "read"
-                        for i in permissions.json()
-                    ):
-                        raise HTTPException(403, "Akun belum memiliki izin Capsah.")
+            client = req.state.session_client
+            res = await session_get(client, SESSION, req)
             if res.status_code == 200:
+                permissions = await session_get(
+                    client, SESSION.rsplit("/", 1)[0] + "/api/rbac/me", req
+                )
+                if permissions.status_code != 200 or not any(
+                    i["feature"] == "capsah" and i["action"] == "read"
+                    for i in permissions.json()
+                ):
+                    raise HTTPException(403, "Akun belum memiliki izin Capsah.")
                 user = res.json()["user"]
                 req.state.capsah_admin = (user.get("role") or {}).get("role_name") == "admin"
                 return str(user["user_id"]), user["username"]
@@ -212,16 +231,22 @@ class TableFeed:
         self.loaded = -1
         self.expires = 0
         self.table = None
+        self.stamp = None
         self.generation = 0
 
     async def snapshot(self, code, uid, previous=None):
         async with self.lock:
             if self.loaded != self.revision or time.monotonic() >= self.expires:
                 revision = self.revision
-                current = await run_in_threadpool(read_table, code, uid)
-                if current != self.table:
-                    self.table = current
-                    self.generation += 1
+                # Aksi lokal memaksa pembacaan penuh. Saat sepi cukup cek versi baris.
+                stamp = self.stamp if self.loaded == revision else None
+                result = await run_in_threadpool(read_table, code, uid, stamp)
+                if result is not None:
+                    members, state, self.stamp = result
+                    current = members, state
+                    if current != self.table:
+                        self.table = current
+                        self.generation += 1
                 self.loaded = revision
                 self.expires = time.monotonic() + 0.7
             table = self.table

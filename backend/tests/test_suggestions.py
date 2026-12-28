@@ -1,5 +1,6 @@
 import os
 import secrets
+from contextlib import ExitStack
 
 import httpx
 import pytest
@@ -10,7 +11,13 @@ pytestmark = pytest.mark.skipif(
 )
 
 
-def test_private_suggestions_and_moderation(monkeypatch):
+@pytest.fixture
+def clients():
+    with ExitStack() as stack:
+        yield stack
+
+
+def test_private_suggestions_and_moderation(monkeypatch, clients):
     from sqlalchemy import text
 
     from app import main
@@ -43,7 +50,7 @@ def test_private_suggestions_and_moderation(monkeypatch):
         )
         if role:
             c.cookies.set("account", role)
-        return c
+        return clients.enter_context(c)
 
     def call(c, action="list", status=200, **kwargs):
         response = c.post(main.API + "/suggestions", json={"action": action, **kwargs})

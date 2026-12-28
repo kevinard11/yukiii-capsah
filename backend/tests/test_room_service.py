@@ -23,10 +23,24 @@ def test_guest_list_never_reads_clubs_or_ranking():
 
 def test_non_member_cannot_trigger_updates():
     repo = create_autospec(RoomRepository, instance=True)
-    repo.lock_room.return_value = (["member"], {})
+    repo.lock_room.return_value = (["member"], {}, "1")
     service = RoomService(lambda: nullcontext(repo))
     with pytest.raises(ValueError, match="Sesi berakhir"):
         service.read_table("room", "outsider")
     repo.lock_room.assert_called_once_with("room")
     repo.award.assert_not_called()
     repo.save.assert_not_called()
+
+
+@pytest.mark.parametrize("changes", [
+    {"preparing": 30}, {"deadline": 42}, {"ballot": {"until": 100}}, {"turn": 1}
+])
+def test_ticks_never_reuse_static_snapshot(monkeypatch, changes):
+    from app import room_service
+
+    repo = create_autospec(RoomRepository, instance=True)
+    state = {"done": False, "turn": 0, "humans": 1, **changes}
+    repo.lock_room.return_value = (["member"], state, "17")
+    monkeypatch.setattr(room_service, "tick", lambda game: False)
+    service = RoomService(lambda: nullcontext(repo))
+    assert service.read_table("room", "member")[2] is None

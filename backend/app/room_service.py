@@ -12,6 +12,7 @@ from .game_actions import apply_action, tick
 
 
 class RoomRepository(Protocol):
+    def unchanged(self, code, stamp, uid): ...
     def lock_room(self, code): ...
     def save(self, code, members, state): ...
     def recent(self, uid): ...
@@ -159,15 +160,27 @@ class RoomService:
     ):
         self.transaction = transaction
 
-    def read_table(self, code, uid):
+    def read_table(self, code, uid, stamp=None):
         """Ambil satu keadaan meja per interval, termasuk transisi otomatis."""
         with self.transaction() as repo:
-            members, state = repo.lock_room(code)
+            if stamp is not None and repo.unchanged(code, stamp, uid):
+                return None
+            members, state, stamp = repo.lock_room(code)
             require(uid in members, "Sesi berakhir. Silakan masuk kembali.")
-            if not state.get("lobby") and not state.get("stopped") and tick(state):
+            playing = not (state.get("lobby") or state.get("stopped"))
+            if playing and tick(state):
                 repo.award(state, members)
                 repo.save(code, members, state)
-            return members, state
+                stamp = None
+            # Timer, persiapan, voting, dan bot harus tetap maju tanpa aksi HTTP.
+            if playing and not state["done"] and (
+                state.get("preparing")
+                or state.get("ballot")
+                or state.get("deadline")
+                or state["turn"] >= state["humans"]
+            ):
+                stamp = None
+            return members, state, stamp
 
     def process(self, user, a):
         uid, name = user
@@ -187,7 +200,7 @@ class RoomService:
                 code, members, state = create_room(repo, uid, name, guest, a)
                 dirty = True
             else:
-                members, state = repo.lock_room(code)
+                members, state, _ = repo.lock_room(code)
                 if a.action == "join" and uid not in members:
                     state = join_room(repo, uid, name, guest, members, state)
                     dirty = True
