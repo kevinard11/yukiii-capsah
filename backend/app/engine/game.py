@@ -326,6 +326,115 @@ def auto_offer(g, p):
     offer_action(g, p, action, automatic=True)
 
 
+def blocked_two(hand, rules):
+    return rules["no_two"] and len(hand) == 1 and next(iter(hand)) % 54 in range(48, 52)
+
+
+def play_duel(g, p, sign, event):
+    # Simpan pilihan pertama di server sampai peserta kedua memilih.
+    if "secret_sign" not in g:
+        g["secret_sign"] = sign
+        g["turn"] = g["duel"][1]
+        event.update(label="Memilih suit", moves=[])
+        return
+    rival = g["duel"][0]
+    other = g.pop("secret_sign")
+    winner = p if (sign + 1) % 3 == other else rival
+    event.update(label="Suit", signs=[sign, other], rival=rival)
+    if sign != other:
+        g["duel"].remove(rival if winner == p else p)
+        event["winner"] = winner
+    if len(g["duel"]) == 1:
+        close_round(g, winner)
+    else:
+        g["turn"] = g["duel"][0]
+
+
+def apply_bomb(g, p, event):
+    victim = g["top"]["player"]
+    if g.get("bombVictims"):
+        g["results"][g["bombVictims"][-1]] = "Korban BOM"
+    g["results"][victim] = "Pecundang · BOM"
+    g.setdefault("bombVictims", []).append(victim)
+    g["results"][p] = "BOM sementara"
+    # Pelaku dan korban keluar. Kartu tersisa tidak masuk ringkasan kartu keluar.
+    g["hands"][victim] = []
+    g["hands"][p].clear()
+    if victim in g["finish"]:
+        g["finish"].remove(victim)
+    event["victim"] = victim
+    g["reactions"] = [
+        i
+        for i in cycle(g, p)
+        if hint(g["hands"][i], event, g["rules"], bomb_only=True)
+    ]
+
+
+def play_cards(g, p, event, propose):
+    hand = g["hands"][p]
+    moves = event["moves"]
+    top = g["top"]
+    key = validate(hand, moves, top, g["rules"])
+    if p in g["leaders"]:
+        require(key != top["key"], "Naikkan nilai kartu atau pilih Lewat.")
+    bomb = key[0] >= 60
+    if propose:
+        require(
+            not bomb and (not top or key != top["key"]),
+            "Tidak bisa menawar pada BOM atau kartu seri. Gunakan Mainkan.",
+        )
+    require(
+        not g.get("reactions") or bomb, "Setelah lewat hanya BOM yang diizinkan."
+    )
+
+    # Urutkan wajah yang dimainkan, termasuk nilai yang dipilih untuk Joker.
+    def sequence(move):
+        face = move[1]
+        return face - 52 if key[0] in (10, 40) and face >= 48 else face
+
+    event.update(label=NAMES[key[0]], key=key, moves=sorted(moves, key=sequence))
+    for card, _ in moves:
+        hand.remove(card)
+    g["reactions"] = []
+    if bomb:
+        apply_bomb(g, p, event)
+    else:
+        if not hand:
+            g["finish"].append(p)
+            g["results"][p] = "Selesai"
+        if key[:2] == [1, 12] and g["rules"]["bomb"]:
+            # Tawarkan reaksi sebelum putaran ditutup, juga setelah skip.
+            g["reactions"] = [
+                seat
+                for seat in cycle(g, p)
+                if seat != p
+                and seat in g["skip"]
+                and hint(g["hands"][seat], event, g["rules"], bomb_only=True)
+            ]
+    g["leaders"] = g["leaders"] + [p] if top and key == top["key"] else [p]
+    g["top"] = event
+    # Tandai semua lawan sebelum menentukan giliran dan peserta penawaran.
+    # Pemimpin yang seri tetap berhak ikut suit.
+    if not bomb and len(moves) > 1:
+        short = [
+            seat
+            for seat in cycle(g, p)
+            if seat not in g["leaders"]
+            and seat not in g["skip"]
+            and len(g["hands"][seat]) < len(moves)
+        ]
+        if short:
+            g["skip"].extend(short)
+            event["autoSkipped"] = short
+    if not g["done"]:
+        if bomb and not g["reactions"]:
+            resolve_bomb(g)
+        else:
+            advance(g, p)
+        if propose:
+            start_offer(g, p)
+
+
 def play(g, p, moves, sign=None, propose=False):
     require(not g["done"] and g["turn"] == p, "Tunggu giliran Anda.")
     require(not g.get("offer"), "Selesaikan penawaran terlebih dahulu.")
@@ -350,34 +459,10 @@ def play(g, p, moves, sign=None, propose=False):
             advance(g, g["top"]["player"])
     elif g["duel"]:
         require(sign in (0, 1, 2) and not moves, "Pilih batu, gunting atau kertas.")
-        # Simpan pilihan pertama di server sampai peserta kedua memilih.
-        if "secret_sign" not in g:
-            g["secret_sign"] = sign
-            g["turn"] = g["duel"][1]
-            g["history"].append(
-                {"player": p, "round": g["round"], "moves": [], "label": "Memilih suit"}
-            )
-            clock(g)
-            return
-        rival = g["duel"][0]
-        other = g.pop("secret_sign")
-        winner = p if (sign + 1) % 3 == other else rival
-        event.update(label="Suit", signs=[sign, other], rival=rival)
-        if sign != other:
-            g["duel"].remove(rival if winner == p else p)
-            event["winner"] = winner
-        if len(g["duel"]) == 1:
-            close_round(g, winner)
-        else:
-            g["turn"] = g["duel"][0]
+        play_duel(g, p, sign, event)
     elif not moves:
         if not g["top"]:
-            require(
-                len(hand) == 1
-                and hand[0] % 54 in range(48, 52)
-                and g["rules"]["no_two"],
-                "Pembuka harus bermain.",
-            )
+            require(blocked_two(hand, g["rules"]), "Pembuka harus bermain.")
             hand.clear()
             g["results"][p] = "Gagal tutup dengan 2"
         else:
@@ -385,118 +470,47 @@ def play(g, p, moves, sign=None, propose=False):
         event["label"] = "Lewat"
         advance(g, p)
     else:
-        top = g["top"]
-        key = validate(hand, moves, top, g["rules"])
-        if p in g["leaders"]:
-            require(key != top["key"], "Naikkan nilai kartu atau pilih Lewat.")
-        bomb = key[0] >= 60
-        if propose:
-            require(
-                not bomb and (not top or key != top["key"]),
-                "Tidak bisa menawar pada BOM atau kartu seri. Gunakan Mainkan.",
-            )
-        require(
-            not g.get("reactions") or bomb, "Setelah lewat hanya BOM yang diizinkan."
-        )
-
-        # Urutkan wajah yang dimainkan, termasuk nilai yang dipilih untuk Joker.
-        def sequence(move):
-            face = move[1]
-            return face - 52 if key[0] in (10, 40) and face >= 48 else face
-
-        event.update(label=NAMES[key[0]], key=key, moves=sorted(moves, key=sequence))
-        for card, _ in moves:
-            hand.remove(card)
-        g["reactions"] = []
-        if bomb:
-            victim = top["player"]
-            if g.get("bombVictims"):
-                g["results"][g["bombVictims"][-1]] = "Korban BOM"
-            g["results"][victim] = "Pecundang · BOM"
-            g.setdefault("bombVictims", []).append(victim)
-            g["results"][p] = "BOM sementara"
-            # Pelaku dan korban keluar. Kartu tersisa tidak masuk ringkasan kartu keluar.
-            g["hands"][victim] = []
-            hand.clear()
-            if victim in g["finish"]:
-                g["finish"].remove(victim)
-            event["victim"] = victim
-            g["reactions"] = [
-                i
-                for i in cycle(g, p)
-                if hint(g["hands"][i], event, g["rules"], bomb_only=True)
-            ]
-        else:
-            if not hand:
-                g["finish"].append(p)
-                g["results"][p] = "Selesai"
-            if key[:2] == [1, 12] and g["rules"]["bomb"]:
-                # Tawarkan reaksi sebelum putaran ditutup, juga setelah skip.
-                g["reactions"] = [
-                    seat
-                    for seat in cycle(g, p)
-                    if seat != p
-                    and seat in g["skip"]
-                    and hint(g["hands"][seat], event, g["rules"], bomb_only=True)
-                ]
-        g["leaders"] = g["leaders"] + [p] if top and key == top["key"] else [p]
-        g["top"] = event
-        # Tandai semua lawan sebelum menentukan giliran dan peserta penawaran.
-        # Pemimpin yang seri tetap berhak ikut suit.
-        if not bomb and len(moves) > 1:
-            short = [
-                seat
-                for seat in cycle(g, p)
-                if seat not in g["leaders"]
-                and seat not in g["skip"]
-                and len(g["hands"][seat]) < len(moves)
-            ]
-            if short:
-                g["skip"].extend(short)
-                event["autoSkipped"] = short
-        if not g["done"]:
-            if bomb and not g["reactions"]:
-                resolve_bomb(g)
-            else:
-                advance(g, p)
-            if propose:
-                start_offer(g, p)
+        play_cards(g, p, event, propose)
     g["history"].append(event)
     clock(g)
 
 
 def hint(hand, top, rules, offset=0, bomb_only=False, raise_only=False):
+    owned = set(hand)
+    expert = rules["level"] == "expert"
+    unseen = [c for c in range(54 * rules["decks"]) if c not in owned] if expert else []
+
     def score(move):
         key = validate(hand, move, top, rules)
         if raise_only:
             require(key != top["key"], "Nilai harus lebih tinggi.")
-        left = set(hand) - {c for c, _ in move}
-        stranded = (
-            rules["no_two"]
-            and len(left) == 1
-            and next(iter(left)) % 54 in range(48, 52)
-        )
+        left = owned - {c for c, _ in move}
+        stranded = blocked_two(left, rules)
         if rules["level"] in ("hard", "expert"):
             # Hindari memecah pasangan dan menghabiskan joker terlalu dini.
             groups = [c % 54 // 4 for c in left]
             singles = sum(groups.count(r) == 1 for r in set(groups))
             cost = singles + sum(c % 54 >= 52 for c, _ in move) * 2
-            if rules["level"] == "expert":
-                # Perkirakan risiko single dari sampel kartu tak terlihat.
-                unseen = [c for c in range(54 * rules["decks"]) if c not in hand]
-                if unseen and key[0] == 1:
-                    sample = rng.sample(unseen, min(24, len(unseen)))
-                    cost += sum(c % 54 > move[0][1] for c in sample) / len(sample)
+            # Sampel tetap diambil per langkah, hanya daftar kandidat yang dipakai ulang.
+            if unseen and key[0] == 1:
+                sample = rng.sample(unseen, min(24, len(unseen)))
+                cost += sum(c % 54 > move[0][1] for c in sample) / len(sample)
             return (stranded, bool(left), key[0] < 60, cost - len(move), key)
         return (stranded, -len(move) if rules["level"] != "easy" else len(move), key)
 
+    # Lewati ukuran yang pasti ditolak validate, kecuali saat BOM dapat menimpa.
+    sizes = {1, 2, 3, 4, 5}
+    if top:
+        sizes = {len(top["moves"])}
+        if rules["bomb"] and (top["key"][:2] == [1, 12] or top["key"][0] >= 60):
+            sizes.update((4, 5))
+    if bomb_only:
+        sizes.intersection_update((4, 5))
     options = {}
-    for move in candidates(hand):
+    for move in candidates(hand, sizes):
         try:
             value = score(move)
         except ValueError:
-            continue
-        if bomb_only and len(move) < 4:
             continue
         options[tuple(sorted(move))] = (value, move)
     if not options:
@@ -554,8 +568,7 @@ def skip_early(g, p):
 
 def timeout_skip(g, p):
     hand = g["hands"][p]
-    blocked_two = len(hand) == 1 and hand[0] % 54 in range(48, 52) and g["rules"]["no_two"]
-    if g["top"] or blocked_two:
+    if g["top"] or blocked_two(hand, g["rules"]):
         # Pakai aturan lewat biasa, termasuk reaksi BOM dan gagal tutup dengan 2.
         play(g, p, [])
         return

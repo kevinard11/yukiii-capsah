@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import HintControls from "./HintControls.vue";
 import { computed, ref, watch, onMounted, onUnmounted } from "vue";
 import { useTable } from "./store";
 import { insertCards, isJoker, label } from "./cards";
@@ -309,24 +310,16 @@ function destination(event: DragEvent, index: number) {
     v-if="store.game?.preparing && !arranging && hand.length"
     class="controls"
   >
-    <button :disabled="store.busy" @click="store.send('hint')">
-      ✧ {{ store.hintIndex ? "Petunjuk lain" : "Petunjuk" }}
-    </button>
-    <button
-      v-if="store.hintIndex && selection.length && nextDeck"
-      class="gold"
-      :disabled="store.busy"
-      @click="separate(nextDeck)"
-    >
-      + Dek baru
-    </button>
-    <button
-      v-if="store.hintIndex"
-      :disabled="store.busy"
-      @click="store.cancelHint"
-    >
-      Matikan petunjuk
-    </button>
+    <HintControls :disabled="store.busy">
+      <button
+        v-if="store.hintIndex && selection.length && nextDeck"
+        class="gold"
+        :disabled="store.busy"
+        @click="separate(nextDeck)"
+      >
+        + Dek baru
+      </button>
+    </HintControls>
   </div>
 </template>
 <style scoped>
