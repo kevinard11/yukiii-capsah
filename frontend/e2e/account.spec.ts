@@ -39,6 +39,9 @@ test("Dua sesi KevInside bergabung dan menyaksikan giliran yang sama", async ({
   await b.getByRole("button", { name: "Siap", exact: true }).click();
   await expect(a.locator(".hand button")).toHaveCount(27);
   await expect(b.locator(".hand button")).toHaveCount(27);
+  // Tunggu kedua sesi keluar dari persiapan agar petunjuk berlaku untuk giliran aktif.
+  await expect(a.locator(".turn")).toHaveText("Giliran Anda");
+  await expect(b.locator(".turn")).toBeVisible();
   const pending = b.locator(".hand button").first();
   const label = await pending.getAttribute("aria-label");
   await pending.click();

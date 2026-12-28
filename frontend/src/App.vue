@@ -4,8 +4,11 @@ import RulesGuide from "./RulesGuide.vue";
 import ClubPanel from "./ClubPanel.vue";
 import SeatChat from "./SeatChat.vue";
 import TableChat from "./TableChat.vue";
-import DiscardedCards from "./DiscardedCards.vue";
-import { computed, ref, watch, reactive, onMounted, onUnmounted } from "vue";
+import GameLobby from "./GameLobby.vue";
+import DeckEditor from "./DeckEditor.vue";
+import HintControls from "./HintControls.vue";
+import { useGameSetup } from "./useGameSetup";
+import { computed, ref, watch, toRefs, onMounted, onUnmounted } from "vue";
 import { storeToRefs } from "pinia";
 import { useTable, type Event as PlayEvent } from "./store";
 import RoundHistory from "./RoundHistory.vue";
@@ -19,19 +22,9 @@ const groupRoute = ref(location.hash === "#grup");
 const inGroups = computed(
   () => groupRoute.value && profile.value && !profile.value.guest,
 );
-const creating = ref<{ code: string; title: string }>();
-const firstMember = ref("");
-const groupMembers = computed(
-  () =>
-    profile.value?.clubs.find((c) => c.code === creating.value?.code)
-      ?.members ?? [],
-);
-const recent = computed(
-  () => profile.value?.games.filter((item) => !item.clubTitle) ?? [],
-);
-function openGroups() {
-  location.hash = "grup";
-}
+const setup = useGameSetup();
+const { creating, firstMember, rules, localNames, named } = toRefs(setup);
+const { start } = setup;
 function syncRoute() {
   groupRoute.value = location.hash === "#grup";
   creating.value = undefined;
@@ -93,31 +86,7 @@ async function toggleScreen() {
     error.value = "Layar penuh tidak tersedia di browser ini.";
   }
 }
-const seats = ref<number[]>([]);
-function swap(i: number) {
-  const order = seats.value;
-  [order[i], order[i - 1]] = [order[i - 1], order[i]];
-}
-const rules = reactive({
-  players: 4,
-  decks: 1,
-  first: -1,
-  left: false,
-  shuffle: false,
-  bomb: true,
-  royal_bomb: false,
-  waris: false,
-  offer_mode: "auto",
-  no_two: true,
-  seconds: 0,
-  timeout_action: "skip",
-  level: "medium",
-  auto: true,
-  random_discard: false,
-});
-const excluded = ref<number[]>([]),
-  panel = ref(""),
-  code = ref(""),
+const panel = ref(""),
   joker = ref(-1),
   face = ref(0),
   now = ref(Date.now());
@@ -127,41 +96,12 @@ watch([panel, latestMessage], ([open, last]) => {
   if (open === "Obrolan" || !last) seen.value = last?.time ?? 0;
 });
 const signs = ["Batu", "Gunting", "Kertas"];
-const manualDiscards = computed(() =>
-  excluded.value.filter((c) => c < 54 * rules.decks),
-);
-const count = computed(() => 54 * rules.decks - manualDiscards.value.length);
-const rest = computed(() => count.value % rules.players);
-const hasThree = computed(() =>
-  Array.from({ length: rules.decks }, (_, d) => d * 54).some((c) =>
-    [0, 1, 2, 3].some((i) => !excluded.value.includes(c + i)),
-  ),
-);
-const automaticOpening = computed(() =>
-  creating.value ? !firstMember.value : rules.first === -1,
-);
-const valid = computed(
-  () =>
-    (hasThree.value || !automaticOpening.value) &&
-    count.value >= rules.players &&
-    (rules.auto || !rest.value) &&
-    (!!creating.value || rules.first < rules.players),
-);
 const myTurn = computed(
   () =>
     g.value?.me === g.value?.turn &&
     !g.value?.done &&
     !g.value?.preparing &&
     !busy.value,
-);
-const localNames = ref(Array.from({ length: 10 }, () => ""));
-const names = computed(() =>
-  localNames.value.slice(0, rules.players).map((n) => n.trim()),
-);
-const named = computed(
-  () =>
-    names.value.every(Boolean) &&
-    new Set(names.value.map((n) => n.toLowerCase())).size === rules.players,
 );
 const voter = ref<number>();
 const opened = ref(-1);
@@ -297,19 +237,6 @@ function choose(c: number) {
     } else selected.value.push([c, c % 54]);
   }
 }
-function start(action: string) {
-  send(action, {
-    first_member: action === "room" && creating.value ? firstMember.value : "",
-    club: action === "room" ? (creating.value?.code ?? "") : "",
-    names: action === "local" ? names.value : [],
-    rules: {
-      ...rules,
-      first: creating.value ? -1 : rules.first,
-      seats: seats.value,
-      excluded: manualDiscards.value,
-    },
-  });
-}
 const clock = window.setInterval(() => (now.value = Date.now()), 500);
 onMounted(() => send("list"));
 onUnmounted(() => clearInterval(clock));
@@ -338,302 +265,7 @@ onUnmounted(() => clearInterval(clock));
   </header>
   <main>
     <ClubPanel v-if="!g && inGroups && !creating" @create="configureGroup" />
-    <section v-else-if="!g" class="lobby">
-      <div v-if="creating" class="intro group-intro">
-        <div class="eyebrow">♣ &nbsp; RUANG GRUP</div>
-        <h1>{{ creating.title }}</h1>
-        <p>Hanya anggota grup ini yang bisa bergabung.</p>
-      </div>
-      <div v-else class="intro">
-        <div class="eyebrow">◆ &nbsp; MEJA KLASIK &nbsp; ◆</div>
-        <h1><i>Capsah</i></h1>
-        <p>
-          Susun kombinasi, baca langkah lawan,<br />dan habiskan kartumu lebih
-          dulu.
-        </p>
-        <div class="fan" aria-hidden="true">
-          <Card
-            v-for="(f, i) in [31, 34, 37, 42, 47]"
-            :key="i"
-            :face="f"
-            :style="{ '--tilt': (i - 2) * 13 + 'deg' }"
-          />
-        </div>
-      </div>
-      <div class="setup">
-        <button
-          v-if="!creating && profile && !profile.guest"
-          class="group-link full"
-          aria-label="Grup"
-          @click="openGroups"
-        >
-          <span>♣ &nbsp; Grup</span><small>Ruang &amp; peringkat →</small>
-        </button>
-        <div class="row">
-          <h2>Atur meja</h2>
-          <button class="link" @click="panel = 'Editor dek'">Edit dek ↗</button>
-        </div>
-        <label>Jumlah pemain</label>
-        <div class="tabs">
-          <button
-            v-for="n in 9"
-            :key="n"
-            :class="{ active: rules.players === n + 1 }"
-            @click="
-              rules.players = n + 1;
-              rules.first = -1;
-              seats = [];
-            "
-          >
-            {{ n + 1 }}
-          </button>
-        </div>
-        <div :class="{ pair: !creating }">
-          <div>
-            <label>Jumlah dek</label>
-            <div class="tabs">
-              <button
-                v-for="n in 3"
-                :key="n"
-                :class="{ active: rules.decks === n }"
-                @click="rules.decks = n"
-              >
-                {{ n }}
-              </button>
-            </div>
-          </div>
-          <div v-if="!creating">
-            <label for="level">Level bot</label
-            ><select id="level" v-model="rules.level">
-              <option value="easy">Mudah</option>
-              <option value="medium">Menengah</option>
-              <option value="hard">Sulit</option>
-              <option value="expert">Ahli</option>
-            </select>
-          </div>
-        </div>
-        <div class="pair">
-          <div>
-            <label for="dir">Arah giliran</label
-            ><select id="dir" v-model="rules.left">
-              <option :value="false">↻ Kanan</option>
-              <option :value="true">↺ Kiri</option>
-            </select>
-          </div>
-          <div>
-            <label for="first">Pembuka</label
-            ><select v-if="creating" id="first" v-model="firstMember">
-              <option value="">3 tertinggi</option>
-              <option
-                v-for="member in groupMembers"
-                :key="member.memberKey"
-                :value="member.memberKey"
-              >
-                {{ member.name }}
-              </option>
-            </select>
-            <select v-else id="first" v-model="rules.first">
-              <option :value="-1">3 tertinggi</option>
-              <option v-for="n in rules.players" :key="n" :value="n - 1">
-                {{ n === 1 ? "Saya" : "Pemain " + n }}
-              </option>
-            </select>
-          </div>
-        </div>
-        <label for="turn-timer">Timer giliran</label>
-        <select id="turn-timer" v-model="rules.seconds">
-          <option :value="0">Tanpa batas</option>
-          <option v-for="n in [15, 30, 60]" :key="n" :value="n">
-            {{ n }} detik
-          </option>
-        </select>
-        <fieldset class="timeout-actions" :disabled="!rules.seconds">
-          <legend>Saat waktu habis</legend>
-          <label>
-            <input
-              type="radio"
-              v-model="rules.timeout_action"
-              value="skip"
-              name="timeout-action"
-            />
-            Lewat
-          </label>
-          <label>
-            <input
-              type="radio"
-              v-model="rules.timeout_action"
-              value="auto"
-              name="timeout-action"
-            />
-            Mainkan kartu otomatis
-          </label>
-        </fieldset>
-        <small v-if="!rules.seconds" class="timer-help">
-          Pilih 15, 30, atau 60 detik untuk mengaktifkan pilihan ini.
-        </small>
-        <label for="offer-mode">Jika penawaran disetujui</label>
-        <select id="offer-mode" v-model="rules.offer_mode">
-          <option value="auto">Buka otomatis dengan kartu tawaran</option>
-          <option value="show">Tunjukkan saja · bebas memilih pembuka</option>
-        </select>
-        <label class="waris-option">
-          <input type="checkbox" v-model="rules.waris" />
-          <span
-            ><strong>WARIS</strong
-            ><small
-              >Jika kartu terakhir tak terkalahkan, pilih pembuka putaran
-              berikutnya.</small
-            ></span
-          >
-        </label>
-        <label class="waris-option">
-          <input
-            type="checkbox"
-            v-model="rules.bomb"
-            @change="rules.royal_bomb = false"
-          />
-          <span>
-            <strong>BOM</strong>
-            <small
-              >Balas single 2 dengan empat kartu seangka bersimbol ♦ ♣ ♥
-              ♠.</small
-            >
-          </span>
-        </label>
-        <label v-if="rules.bomb" class="waris-option royal-option">
-          <input type="checkbox" v-model="rules.royal_bomb" />
-          <span>
-            <strong>BOM Royal Straight Flush</strong>
-            <small>Izinkan juga 10–J–Q–K–A satu simbol sebagai BOM.</small>
-          </span>
-        </label>
-        <details>
-          <summary>Aturan tambahan</summary>
-          <div class="checks">
-            <label
-              ><input type="checkbox" v-model="rules.shuffle" /> Kursi
-              acak</label
-            ><label
-              ><input type="checkbox" v-model="rules.no_two" /> Larang tutup
-              single 2</label
-            >
-          </div>
-          <div v-if="!rules.shuffle">
-            <button
-              @click="
-                seats = Array.from({ length: rules.players }, (_, i) => i)
-              "
-            >
-              Atur urutan kursi
-            </button>
-            <div v-if="seats.length">
-              <p>Klik untuk menggeser satu posisi ke kiri.</p>
-              <button
-                v-for="(seat, i) in seats"
-                :key="seat"
-                :disabled="!i"
-                @click="swap(i)"
-              >
-                {{ seat === 0 ? "Saya" : "P" + (seat + 1) }}
-              </button>
-            </div>
-          </div>
-        </details>
-        <button
-          v-if="rest"
-          class="link"
-          @click="
-            rules.auto = false;
-            panel = 'Editor dek';
-          "
-        >
-          Pilih {{ rest }} kartu untuk dibuang →
-        </button>
-        <p class="deal">
-          {{ count }} kartu · {{ Math.floor(count / rules.players) }} per pemain
-          · {{ rest }}
-          {{
-            rules.auto
-              ? rules.random_discard
-                ? "kartu dibuang acak"
-                : "kartu tertinggi dibuang"
-              : "tersisa"
-          }}
-        </p>
-        <p v-if="!valid">
-          {{
-            !hasThree && automaticOpening
-              ? "Semua 3 dibuang. Pilih pembuka manual."
-              : "Sesuaikan kartu melalui Edit dek."
-          }}
-        </p>
-        <template v-if="creating">
-          <button
-            class="gold full"
-            :disabled="busy || !valid"
-            @click="start('room')"
-          >
-            Buka ruang grup
-          </button>
-          <button class="full" @click="back" :disabled="busy">Batal</button>
-        </template>
-        <template v-else>
-          <button
-            class="gold full"
-            :disabled="busy || !valid || !profile"
-            @click="start('new')"
-          >
-            Main dengan bot &nbsp; →
-          </button>
-          <button
-            class="full"
-            @click="panel = 'Satu perangkat'"
-            :disabled="busy || !valid || !profile"
-          >
-            Main bergantian · {{ rules.players }} pemain
-          </button>
-          <div v-if="profile && !profile.guest" class="row">
-            <button :disabled="busy || !valid" @click="start('room')">
-              Buat ruang
-            </button>
-            <input placeholder="Kode ruang" v-model="code" maxlength="10" />
-            <button
-              :disabled="busy"
-              @click="send('join', { code: code.trim().toUpperCase() })"
-            >
-              Gabung
-            </button>
-          </div>
-          <details v-if="profile && !profile.guest">
-            <summary>Statistik & klasemen</summary>
-            <p>
-              {{ recent.filter((x) => x.done).length }} selesai dari
-              {{ recent.length }} permainan terakhir.
-            </p>
-            <h3>Multiplayer · 10 teratas</h3>
-            <p v-if="!profile.ranking.length">
-              Belum ada pertandingan selesai.
-            </p>
-            <p v-for="(player, i) in profile.ranking" :key="i">
-              {{ i + 1 }}. {{ player.name }} · {{ player.wins }} menang /
-              {{ player.games }} main
-            </p>
-          </details>
-          <details v-if="recent.length">
-            <summary>Permainan terakhir</summary>
-            <button
-              class="full"
-              v-for="item in recent"
-              :key="item.code"
-              @click="send('read', { code: item.code })"
-            >
-              {{ item.names.join(" · ") }} —
-              {{ item.result || (item.done ? "Hasil" : "Lanjut") }}
-            </button>
-          </details>
-        </template>
-      </div>
-    </section>
+    <GameLobby v-else-if="!g" :setup="setup" v-model:panel="panel" @back="back" />
     <section v-else-if="g.removed" class="setup waiting">
       <h2>Anda dikeluarkan melalui voting</h2>
       <p>Hasil pertandingan Anda tercatat kalah.</p>
@@ -1034,15 +666,8 @@ onUnmounted(() => clearInterval(clock));
             >
               Pilih BOM
             </button>
-            <button :disabled="!myTurn" @click="send('hint')">
-              ✧ {{ store.hintIndex ? "Petunjuk lain" : "Petunjuk" }}</button
-            ><button
-              v-if="store.hintIndex"
-              :disabled="busy"
-              @click="store.cancelHint"
-            >
-              Matikan petunjuk</button
-            ><button
+            <HintControls :disabled="!myTurn" />
+            <button
               :disabled="busy || (!myTurn && !g.skippable.includes(g.me))"
               @click="send(g.turn === g.me ? 'play' : 'skip')"
             >
@@ -1138,54 +763,7 @@ onUnmounted(() => clearInterval(clock));
           Ya, hentikan
         </button></template
       >
-      <template v-if="panel === 'Editor dek'"
-        ><p>{{ count }} aktif · {{ rest }} sisa</p>
-        <label
-          ><input type="checkbox" v-model="rules.auto" /> Buang sisa
-          otomatis</label
-        >
-        <label v-if="rules.auto"
-          >Cara membuang sisa
-          <select v-model="rules.random_discard">
-            <option :value="false">Buang kartu tertinggi</option>
-            <option :value="true">Buang kartu acak</option>
-          </select>
-        </label>
-        <p v-if="rules.auto && rules.random_discard">
-          Server memilih {{ rest }} kartu secara acak sebelum membagikan kartu.
-          Jika pembuka ditentukan oleh kartu 3, minimal satu kartu 3 tetap
-          dimainkan.
-        </p>
-        <p v-else-if="rules.auto">
-          Joker dibuang lebih dulu, lalu 2♠, 2♥, 2♣, 2♦ dan seterusnya.
-        </p>
-        <p>
-          Ketuk kartu untuk mengeluarkannya. Ketuk lagi untuk mengembalikan.
-        </p>
-        <DiscardedCards title="Dibuang manual" :cards="manualDiscards" />
-        <button @click="excluded = []">Aktifkan semua</button>
-        <div v-for="d in rules.decks" :key="d">
-          <h3>Dek {{ d }}</h3>
-          <div class="deck">
-            <button
-              v-for="n in 54"
-              :key="n"
-              :aria-pressed="excluded.includes((d - 1) * 54 + n - 1)"
-              :class="{ red: n % 2 === 1 }"
-              @click="
-                () => {
-                  const c = (d - 1) * 54 + n - 1;
-                  excluded = excluded.includes(c)
-                    ? excluded.filter((v) => v !== c)
-                    : [...excluded, c];
-                }
-              "
-            >
-              {{ n > 52 ? (n === 53 ? "JK merah" : "JK hitam") : label(n - 1) }}
-            </button>
-          </div>
-        </div>
-      </template>
+      <DeckEditor v-if="panel === 'Editor dek'" :setup="setup" />
       <template v-if="panel === 'Joker'"
         ><p>Pilih nilai joker</p>
         <div class="deck">

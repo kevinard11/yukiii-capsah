@@ -12,7 +12,8 @@ test("Persiapan, dek pribadi lintas kelompok, obrolan dan layar penuh", async ({
     page.getByRole("button", { name, exact: true }).click();
   await page.getByText("Main dengan bot").click();
   await expect(page.locator(".preparation")).toContainText(/(60|5\d) dtk/);
-  await expect(page.locator(".controls")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /Petunjuk/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Mainkan/ })).toHaveCount(0);
   await press("Layar penuh");
   await expect(
     page.getByRole("button", { name: "Keluar layar penuh" }),

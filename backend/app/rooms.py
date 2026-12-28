@@ -103,15 +103,27 @@ def waiting_view(state):
         }
 
 
+def lock_room(conn, code):
+    row = conn.execute(
+        text("SELECT members,state FROM rooms WHERE code=:c FOR UPDATE"),
+        {"c": code},
+    ).first()
+    require(row, "Meja tidak ditemukan.")
+    return row
+
+
+def is_owner(state, seat, uid):
+    return (
+        seat == state.get("host", 0)
+        and not uid.startswith("guest-")
+        and not state.get("local")
+    )
+
+
 def read_table(code, uid):
     """Ambil satu keadaan meja per interval, termasuk transisi otomatis."""
     with db.begin() as conn:
-        row = conn.execute(
-            text("SELECT members,state FROM rooms WHERE code=:c FOR UPDATE"),
-            {"c": code},
-        ).first()
-        require(row, "Meja tidak ditemukan.")
-        members, state = row
+        members, state = lock_room(conn, code)
         require(uid in members, "Sesi berakhir. Silakan masuk kembali.")
         if not state.get("lobby") and not state.get("stopped") and tick(state):
             clubs.award(conn, state, members)
@@ -125,12 +137,292 @@ def seat_view(code, uid, members, state):
     seat = members.index(uid)
     if seat in state.get("kicked", []):
         return removed_view(code, state)
-    owner = seat == state.get("host", 0) and not uid.startswith("guest-") and not state.get("local")
+    owner = is_owner(state, seat, uid)
     if state.get("stopped") or state.get("lobby"):
         data = waiting_view(state)
     else:
         data = view(state, state["turn"] if state.get("local") else seat)
     return dict(code=code, owner=owner, **data)
+
+
+def list_games(conn, uid, name, guest):
+    rows = conn.execute(
+        text("""SELECT code,state->>'done',state->'results',members,state->'names',state->>'clubTitle'
+        FROM rooms WHERE members @> jsonb_build_array(CAST(:uid AS text))
+        ORDER BY updated_at DESC LIMIT 30"""),
+        {"uid": uid},
+    )
+    games = [
+        {
+            "code": c,
+            "done": d == "true",
+            "result": r[m.index(uid)] if r else "",
+            "names": n,
+            "clubTitle": club_title,
+        }
+        for c, d, r, m, n, club_title in rows
+    ]
+    return {
+        "name": name,
+        "guest": guest,
+        "games": games,
+        "clubs": [] if guest else clubs.clubs_for(conn, uid),
+        "ranking": [] if guest else leaderboard(conn),
+    }
+
+
+def create_room(conn, uid, name, guest, a):
+    lobby = a.action == "room"
+    require(not lobby or not guest, "Login KevInside untuk bermain bersama.")
+    if guest:
+        conn.execute(
+            text("""DELETE FROM rooms WHERE members->>0 LIKE 'guest-%'
+            AND updated_at < now() - interval '24 hours'""")
+        )
+    code = secrets.token_hex(5).upper()
+    rules = a.rules.model_dump()
+    require(
+        not a.first_member or (lobby and a.club),
+        "Pembuka grup hanya untuk ruang grup.",
+    )
+    title = clubs.membership(conn, a.club, uid) if lobby and a.club else None
+    opener = (
+        clubs.opener(conn, a.club, a.first_member) if a.first_member else None
+    )
+    if opener:
+        # Validasi dek sebagai pembuka manual. Kursi asli baru diketahui saat meja penuh.
+        rules["first"] = 0
+    members = [uid]
+    names = [name] + bots[: rules["players"] - 1]
+    if a.action == "local":
+        names = [n.strip() for n in a.names]
+        require(
+            len(names) == rules["players"]
+            and all(1 <= len(n) <= 20 for n in names)
+            and len({n.casefold() for n in names}) == len(names),
+            "Isi nama berbeda untuk setiap pemain.",
+        )
+        state = create(rules, names, len(names))
+        state["local"] = True
+    else:
+        state = create(rules, names, 1)
+    if lobby:
+        state = {"lobby": True, "names": [name], "rules": rules}
+        if a.club:
+            state.update(club=a.club, clubTitle=title)
+            if opener:
+                state.update(
+                    openingAccount=opener.account, openingName=opener.nickname
+                )
+    return code, members, state
+
+
+def join_room(conn, uid, name, guest, members, state):
+    require(
+        not guest and state.get("lobby"),
+        "Ruang sudah penuh, ditutup, atau sesi berakhir.",
+    )
+    if state.get("club"):
+        clubs.membership(conn, state["club"], uid)
+    first = state.get("openingAccount")
+    require(
+        not clubs.reserved(first, members, state["rules"]["players"], uid),
+        "Kursi terakhir dicadangkan untuk pembuka.",
+    )
+    members.append(uid)
+    state["names"].append(name)
+    if len(members) == state["rules"]["players"]:
+        if first:
+            state["rules"]["first"] = members.index(first)
+        game = create(state["rules"], state["names"], len(members))
+        if state.get("club"):
+            game.update(club=state["club"], clubTitle=state["clubTitle"])
+        state = game
+    return state
+
+
+def send_chat(state, seat, a):
+    message = a.message.strip()
+    require(
+        not state["done"] and bool(message) != bool(a.sticker),
+        "Kirim teks atau satu stiker.",
+    )
+    messages = state.setdefault("chat", [])
+    now = time.time()
+    require(
+        not any(
+            m["player"] == seat and now - m["time"] < 0.6
+            for m in messages
+        ),
+        "Tunggu sebentar sebelum mengirim lagi.",
+    )
+    messages.append(
+        {
+            "player": seat,
+            "text": message,
+            "sticker": a.sticker,
+            "time": now,
+        }
+    )
+    state["chat"] = messages[-40:]
+
+
+def arrange_cards(state, seat, a):
+    hand = state["hands"][seat]
+    moved = a.order if a.action == "group" else a.regroup
+    require(
+        not state["done"]
+        and a.version == len(state["history"])
+        and a.order
+        and set(moved) <= set(hand),
+        "Periksa kartu yang dipisahkan.",
+    )
+    if a.action == "arrange":
+        require(
+            sorted(a.order) == sorted(hand),
+            "Susunan kartu tidak cocok.",
+        )
+        state["hands"][seat] = a.order
+    # Pindah dek dan ubah urutan dalam transaksi yang sama.
+    if moved:
+        groups = state.setdefault("groups", {}).setdefault(
+            str(seat), {}
+        )
+        for card in moved:
+            if a.group:
+                groups[str(card)] = a.group
+            else:
+                groups.pop(str(card), None)
+
+
+def suggest(state, seat, offset):
+    hand = state["hands"][seat]
+    rules = {**state["rules"], "level": "medium"}
+    if state.get("preparing"):
+        # Saat persiapan hanya sarankan kartu yang masih berada di dek utama.
+        groups = state.get("groups", {}).get(str(seat), {})
+        hand = [card for card in hand if str(card) not in groups]
+        return hint(hand, None, rules, offset)
+    require(not state.get("waris"), "Pilih pembuka putaran berikutnya.")
+    return hint(
+        hand,
+        state["top"],
+        rules,
+        offset,
+        bool(state.get("reactions")),
+        raise_only=seat in state["leaders"],
+    )
+
+
+def validate_turn(state, seat, a):
+    version = len(state["history"])
+    if state.get("preparing"):
+        require(a.action == "hint", "Masih dalam persiapan.")
+        require(a.version == version, "Giliran sudah berubah.")
+        return
+    if a.action in ("accept", "reject") and not state.get("local"):
+        # Kunci baris menyerialkan suara. Versi lama hanya sah untuk tawaran yang sama.
+        offer = state.get("offer") or {}
+        require(
+            offer.get("openedAtVersion", version)
+            <= a.version
+            <= version
+            and can_vote_offer(state, seat),
+            "Suara sudah diberikan atau penawaran berakhir.",
+        )
+    else:
+        require(
+            not state["done"]
+            and a.version == version
+            and state["turn"] == seat,
+            "Giliran sudah berubah.",
+        )
+
+
+def apply_action(state, seat, member, a):
+    """Kembalikan perubahan, izin membuka tangan lokal, dan petunjuk privat."""
+    dirty = reveal = False
+    if state.get("ballot"):
+        require(
+            a.action in ("vote", "read", "join"), "Tunggu voting selesai."
+        )
+    if a.action in ("kick", "vote"):
+        require(a.version == len(state["history"]), "Giliran berubah.")
+        if a.action == "kick":
+            voting.propose(state, seat, a.target)
+        else:
+            vote_kick(state, seat, a.agree)
+        dirty = True
+    elif a.action == "ready":
+        ready(state, member)
+        dirty = True
+    elif a.action == "chat":
+        send_chat(state, seat, a)
+        dirty = True
+    elif a.action == "skip":
+        target = a.target if state.get("local") else seat
+        require(
+            target is not None
+            and target < len(state["names"])
+            and a.version == len(state["history"]),
+            "Periksa giliran.",
+        )
+        skip_early(state, target)
+        if state.get("local") and state.get("opened_version") == a.version:
+            state["opened_version"] += 1
+        dirty = True
+    elif a.action == "open":
+        require(
+            state.get("local") and a.version == len(state["history"]),
+            "Giliran berubah.",
+        )
+        if a.target is not None:
+            require(
+                can_vote_offer(state, a.target), "Pemilih tidak tersedia."
+            )
+            state["turn"] = a.target
+        state["opened_version"] = a.version
+        reveal = True
+        dirty = True
+    if state.get("local") and a.action in TURN_ACTIONS | {
+        "arrange",
+        "group",
+    }:
+        require(
+            state.get("opened_version") == len(state["history"]),
+            "Buka kartu terlebih dahulu.",
+        )
+    if a.action in {"arrange", "group"}:
+        arrange_cards(state, seat, a)
+        reveal = dirty = True
+    elif a.action in TURN_ACTIONS:
+        validate_turn(state, seat, a)
+        if a.action in OFFER_ACTIONS:
+            offer_action(state, seat, a.action, a.moves)
+        elif state.get("offer"):
+            raise ValueError("Selesaikan penawaran terlebih dahulu.")
+        elif a.action == "inherit":
+            inherit(state, seat, a.target)
+        elif a.action == "hint":
+            return False, False, suggest(state, seat, a.offset)
+        else:
+            play(
+                state,
+                seat,
+                a.moves,
+                a.sign,
+                propose=a.action == "play_offer",
+            )
+            # Penawar masih memegang perangkat sampai kartu tawaran dikirim.
+            if (
+                state.get("local")
+                and state.get("offer")
+                and state["turn"] == seat
+            ):
+                state["opened_version"] = len(state["history"])
+                reveal = True
+        dirty = True
+    return dirty, reveal, None
 
 
 def process(user, a):
@@ -144,107 +436,20 @@ def process(user, a):
             clubs.manage(conn, user, a)
             return {"clubs": clubs.clubs_for(conn, uid)}
         if a.action == "list":
-            rows = conn.execute(
-                text("""SELECT code,state->>'done',state->'results',members,state->'names',state->>'clubTitle'
-                FROM rooms WHERE members @> jsonb_build_array(CAST(:uid AS text))
-                ORDER BY updated_at DESC LIMIT 30"""),
-                {"uid": uid},
-            )
-            games = [
-                {
-                    "code": c,
-                    "done": d == "true",
-                    "result": r[m.index(uid)] if r else "",
-                    "names": n,
-                    "clubTitle": club_title,
-                }
-                for c, d, r, m, n, club_title in rows
-            ]
-            return {
-                "name": name,
-                "guest": guest,
-                "games": games,
-                "clubs": [] if guest else clubs.clubs_for(conn, uid),
-                "ranking": [] if guest else leaderboard(conn),
-            }
+            return list_games(conn, uid, name, guest)
         code = a.code
         dirty = False
         if a.action in ("new", "room", "local"):
-            lobby = a.action == "room"
-            require(not lobby or not guest, "Login KevInside untuk bermain bersama.")
-            if guest:
-                conn.execute(
-                    text("""DELETE FROM rooms WHERE members->>0 LIKE 'guest-%'
-                    AND updated_at < now() - interval '24 hours'""")
-                )
-            code = secrets.token_hex(5).upper()
-            rules = a.rules.model_dump()
-            require(
-                not a.first_member or (lobby and a.club),
-                "Pembuka grup hanya untuk ruang grup.",
-            )
-            title = clubs.membership(conn, a.club, uid) if lobby and a.club else None
-            opener = (
-                clubs.opener(conn, a.club, a.first_member) if a.first_member else None
-            )
-            if opener:
-                # Validasi dek sebagai pembuka manual. Kursi asli baru diketahui saat meja penuh.
-                rules["first"] = 0
-            members = [uid]
-            names = [name] + bots[: rules["players"] - 1]
-            if a.action == "local":
-                names = [n.strip() for n in a.names]
-                require(
-                    len(names) == rules["players"]
-                    and all(1 <= len(n) <= 20 for n in names)
-                    and len({n.casefold() for n in names}) == len(names),
-                    "Isi nama berbeda untuk setiap pemain.",
-                )
-                state = create(rules, names, len(names))
-                state["local"] = True
-            else:
-                state = create(rules, names, 1)
-            if lobby:
-                state = {"lobby": True, "names": [name], "rules": rules}
-                if a.club:
-                    state.update(club=a.club, clubTitle=title)
-                    if opener:
-                        state.update(
-                            openingAccount=opener.account, openingName=opener.nickname
-                        )
+            code, members, state = create_room(conn, uid, name, guest, a)
             dirty = True
         else:
-            row = conn.execute(
-                text("SELECT members,state FROM rooms WHERE code=:c FOR UPDATE"),
-                {"c": code},
-            ).first()
-            require(row, "Meja tidak ditemukan.")
-            members, state = row
+            members, state = lock_room(conn, code)
             if a.action == "join" and uid not in members:
-                require(
-                    not guest and state.get("lobby"),
-                    "Ruang sudah penuh, ditutup, atau sesi berakhir.",
-                )
-                if state.get("club"):
-                    clubs.membership(conn, state["club"], uid)
-                first = state.get("openingAccount")
-                require(
-                    not clubs.reserved(first, members, state["rules"]["players"], uid),
-                    "Kursi terakhir dicadangkan untuk pembuka.",
-                )
-                members.append(uid)
-                state["names"].append(name)
-                if len(members) == state["rules"]["players"]:
-                    if first:
-                        state["rules"]["first"] = members.index(first)
-                    game = create(state["rules"], state["names"], len(members))
-                    if state.get("club"):
-                        game.update(club=state["club"], clubTitle=state["clubTitle"])
-                    state = game
+                state = join_room(conn, uid, name, guest, members, state)
                 dirty = True
             require(uid in members, "Sesi berakhir. Silakan masuk kembali.")
         seat = members.index(uid)
-        owner = seat == state.get("host", 0) and not guest and not state.get("local")
+        owner = is_owner(state, seat, uid)
         if seat in state.get("kicked", []):
             require(a.action in ("read", "join"), "Anda sudah dikeluarkan.")
             return removed_view(code, state)
@@ -267,183 +472,16 @@ def process(user, a):
                 prepare(state)
             else:
                 dirty = tick(state, a.action != "chat")
-            if state.get("local"):
-                seat = state["turn"]
             reveal = False
             if not dirty:
-                if state.get("ballot"):
-                    require(
-                        a.action in ("vote", "read", "join"), "Tunggu voting selesai."
-                    )
-                if a.action in ("kick", "vote"):
-                    require(a.version == len(state["history"]), "Giliran berubah.")
-                    if a.action == "kick":
-                        voting.propose(state, seat, a.target)
-                    else:
-                        vote_kick(state, seat, a.agree)
-                    dirty = True
-                if a.action == "ready":
-                    ready(state, members.index(uid))
-                    dirty = True
-                if a.action == "chat":
-                    message = a.message.strip()
-                    require(
-                        not state["done"] and bool(message) != bool(a.sticker),
-                        "Kirim teks atau satu stiker.",
-                    )
-                    messages = state.setdefault("chat", [])
-                    now = time.time()
-                    require(
-                        not any(
-                            m["player"] == seat and now - m["time"] < 0.6
-                            for m in messages
-                        ),
-                        "Tunggu sebentar sebelum mengirim lagi.",
-                    )
-                    messages.append(
-                        {
-                            "player": seat,
-                            "text": message,
-                            "sticker": a.sticker,
-                            "time": now,
-                        }
-                    )
-                    state["chat"] = messages[-40:]
-                    dirty = True
-                if a.action == "skip":
-                    target = a.target if state.get("local") else seat
-                    require(
-                        target is not None
-                        and target < len(state["names"])
-                        and a.version == len(state["history"]),
-                        "Periksa giliran.",
-                    )
-                    skip_early(state, target)
-                    if state.get("local") and state.get("opened_version") == a.version:
-                        state["opened_version"] += 1
-                    dirty = True
-                if a.action == "open":
-                    require(
-                        state.get("local") and a.version == len(state["history"]),
-                        "Giliran berubah.",
-                    )
-                    if a.target is not None:
-                        require(
-                            can_vote_offer(state, a.target), "Pemilih tidak tersedia."
-                        )
-                        state["turn"] = a.target
-                    state["opened_version"] = a.version
-                    reveal = True
-                    dirty = True
-                if state.get("local") and a.action in TURN_ACTIONS | {
-                    "arrange",
-                    "group",
-                }:
-                    require(
-                        state.get("opened_version") == len(state["history"]),
-                        "Buka kartu terlebih dahulu.",
-                    )
-                if a.action in {"arrange", "group"}:
-                    hand = state["hands"][seat]
-                    moved = a.order if a.action == "group" else a.regroup
-                    require(
-                        not state["done"]
-                        and a.version == len(state["history"])
-                        and a.order
-                        and set(moved) <= set(hand),
-                        "Periksa kartu yang dipisahkan.",
-                    )
-                    if a.action == "arrange":
-                        require(
-                            sorted(a.order) == sorted(hand),
-                            "Susunan kartu tidak cocok.",
-                        )
-                        state["hands"][seat] = a.order
-                    # Pindah dek dan ubah urutan dalam transaksi yang sama.
-                    if moved:
-                        groups = state.setdefault("groups", {}).setdefault(
-                            str(seat), {}
-                        )
-                        for card in moved:
-                            if a.group:
-                                groups[str(card)] = a.group
-                            else:
-                                groups.pop(str(card), None)
-                    reveal = True
-                    dirty = True
-                if a.action in TURN_ACTIONS:
-                    version = len(state["history"])
-                    if state.get("preparing"):
-                        require(a.action == "hint", "Masih dalam persiapan.")
-                        require(a.version == version, "Giliran sudah berubah.")
-                        # Setiap kursi boleh menyusun tangan sendiri sebelum giliran pertama.
-                        groups = state.get("groups", {}).get(str(seat), {})
-                        main = [c for c in state["hands"][seat] if str(c) not in groups]
-                        return {
-                            "hint": hint(
-                                main, None, {**state["rules"], "level": "medium"}, a.offset
-                            )
-                        }
-                    if a.action in ("accept", "reject") and not state.get("local"):
-                        # Kunci baris menyerialkan suara. Versi lama hanya sah untuk tawaran yang sama.
-                        offer = state.get("offer") or {}
-                        require(
-                            offer.get("openedAtVersion", version)
-                            <= a.version
-                            <= version
-                            and can_vote_offer(state, seat),
-                            "Suara sudah diberikan atau penawaran berakhir.",
-                        )
-                    else:
-                        require(
-                            not state["done"]
-                            and a.version == version
-                            and state["turn"] == seat,
-                            "Giliran sudah berubah.",
-                        )
-                    if a.action in OFFER_ACTIONS:
-                        offer_action(state, seat, a.action, a.moves)
-                    elif state.get("offer"):
-                        raise ValueError("Selesaikan penawaran terlebih dahulu.")
-                    elif a.action == "inherit":
-                        inherit(state, seat, a.target)
-                    elif a.action == "hint":
-                        require(
-                            not state.get("waris"), "Pilih pembuka putaran berikutnya."
-                        )
-                        return {
-                            "hint": hint(
-                                state["hands"][seat],
-                                state["top"],
-                                {**state["rules"], "level": "medium"},
-                                a.offset,
-                                bool(state.get("reactions")),
-                                raise_only=seat in state["leaders"],
-                            )
-                        }
-                    else:
-                        play(
-                            state,
-                            seat,
-                            a.moves,
-                            a.sign,
-                            propose=a.action == "play_offer",
-                        )
-                        # Penawar masih memegang perangkat sampai kartu tawaran dikirim.
-                        if (
-                            state.get("local")
-                            and state.get("offer")
-                            and state["turn"] == seat
-                        ):
-                            state["opened_version"] = len(state["history"])
-                            reveal = True
-                    dirty = True
-            if state.get("local"):
-                seat = state["turn"]
-            data = view(state, seat, reveal=reveal)
-            owner = (
-                seat == state.get("host", 0) and not guest and not state.get("local")
-            )
+                # Pada perangkat bersama, pemilik sesi dan kursi aktif bisa berbeda.
+                player = state["turn"] if state.get("local") else seat
+                dirty, reveal, suggestion = apply_action(state, player, seat, a)
+                if suggestion is not None:
+                    return {"hint": suggestion}
+            player = state["turn"] if state.get("local") else seat
+            data = view(state, player, reveal=reveal)
+            owner = is_owner(state, seat, uid)
         if dirty:
             clubs.award(conn, state, members)
             save(conn, code, members, state)
