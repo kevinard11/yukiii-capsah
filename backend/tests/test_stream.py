@@ -10,8 +10,11 @@ import pytest
 @pytest.mark.skipif(not os.getenv("CAPSAH_TEST_DATABASE"), reason="Perlu PostgreSQL khusus uji")
 def test_shared_table_private_views(monkeypatch):
     monkeypatch.setenv("DATABASE_URL", os.environ["CAPSAH_TEST_DATABASE"])
+    from sqlalchemy import text
+
     from app import main
-    from app.rooms import db, process, text
+    from app.database import db
+    from app.rooms import process
 
     players = [(secrets.token_hex(), f"P{i}") for i in range(7)]
     rules = main.Rules(players=7, decks=3, first=0)

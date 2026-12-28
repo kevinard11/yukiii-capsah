@@ -11,8 +11,11 @@ import pytest
 )
 def test_private_match(monkeypatch):
     monkeypatch.setenv("DATABASE_URL", os.environ["CAPSAH_TEST_DATABASE"])
+    from sqlalchemy import text
+
+    from app.database import db
     from app.main import Action, Rules
-    from app.rooms import db, process, text
+    from app.rooms import process
 
     a = (secrets.token_hex(), "Uji satu")
     b = (secrets.token_hex(), "Uji dua")

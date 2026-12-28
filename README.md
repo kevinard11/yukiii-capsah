@@ -96,9 +96,12 @@ pengacakan server secara independen.
 2. [game.py](backend/app/engine/game.py) mengurus pembagian, play, advance dan reset.
    hint hanya melihat kartu sendiri, meja dan aturan. Kandidat disusun per angka
    dan simbol. Saran bersifat heuristik dan tidak mencakup semua kemungkinan.
-3. [rooms.py](backend/app/rooms.py) memakai SQLAlchemy dan kunci baris untuk
-   memproses satu aksi per meja. Snapshot dan riwayat ada di JSONB. Versi
-   langkah menolak aksi kedaluwarsa. view menyaring kartu dan pilihan suit.
+3. [rooms.py](backend/app/rooms.py) menghubungkan [RoomService](backend/app/room_service.py)
+   dengan [repository PostgreSQL](backend/app/room_repository.py). Untuk meja yang sudah
+   ada, repository mengunci baris dengan `FOR UPDATE`. Perubahan skor grup dan
+   penyimpanan meja dalam JSONB memakai transaksi yang sama. [game_actions.py](backend/app/game_actions.py)
+   memeriksa giliran dan versi langkah, lalu memanggil aturan permainan atau
+   [chat](backend/app/chat.py). Fungsi `view` menyaring kartu dan pilihan suit.
 4. [main.py](backend/app/main.py) memeriksa cookie melalui /session dan izin
    melalui /api/rbac/me. Aksi dikirim melalui POST /api/capsah-banting.
    WebSocket /ws/capsah-banting/{kode} mengirim perubahan tampilan per pemain.
@@ -109,7 +112,10 @@ pengacakan server secara independen.
    Pemeriksaan sesi diulang sekali jika koneksi gagal atau layanan memberi 5xx.
    Penolakan izin tetap berlaku. Gunakan satu replika awal.
 5. [store.ts](frontend/src/store.ts) menyimpan respons dan pilihan sementara.
-   [App.vue](frontend/src/App.vue) menampilkan lobi, meja, pengaturan dan riwayat.
+   [App.vue](frontend/src/App.vue) menyusun tampilan. Untuk menelusuri pilihan
+   kartu dan Joker, mulai dari [useCardSelection](frontend/src/useCardSelection.ts).
+   Posisi kursi, animasi, dan peringkat ada di [useTableLayout](frontend/src/useTableLayout.ts).
+   [useFullscreen](frontend/src/useFullscreen.ts) menangani layar penuh.
 
 ## Pengujian dan rilis
 

@@ -11,8 +11,10 @@ pytestmark = pytest.mark.skipif(
 
 
 def test_private_suggestions_and_moderation(monkeypatch):
+    from sqlalchemy import text
+
     from app import main
-    from app.rooms import db, text
+    from app.database import db
 
     monkeypatch.setattr(main, "SESSION", "http://backend/session")
 

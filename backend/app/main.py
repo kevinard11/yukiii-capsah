@@ -21,9 +21,11 @@ from fastapi import (
 )
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
+from sqlalchemy import text
 from starlette.concurrency import run_in_threadpool
 
-from .rooms import db, process, read_table, seat_view, text
+from .database import db
+from .rooms import process, read_table, seat_view
 from .suggestions import SuggestionRequest, suggestions
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)

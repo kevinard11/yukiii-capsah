@@ -4,9 +4,8 @@ import secrets
 
 from sqlalchemy import text
 
+from .club_rules import reserved
 from .engine.cards import require
-
-ACTIONS = {"club_create", "club_request", "club_approve", "club_reject", "club_delete"}
 
 
 def membership(conn, club, uid):
@@ -28,16 +27,6 @@ def opener(conn, club, key):
     ).first()
     require(member, "Pilih pembuka dari anggota grup yang sudah disetujui.")
     return member
-
-
-def reserved(first, members, capacity, uid):
-    return bool(
-        first
-        and first not in members
-        and uid != first
-        and uid not in members
-        and len(members) == capacity - 1
-    )
 
 
 def clubs_for(conn, uid):

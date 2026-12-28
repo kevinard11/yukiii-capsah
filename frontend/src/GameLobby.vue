@@ -4,7 +4,24 @@ import { storeToRefs } from "pinia";
 import { useTable } from "./store";
 import { toRefs } from "vue";
 import type { GameSetup } from "./useGameSetup";
-const props = defineProps<{ setup: GameSetup }>();
+type LobbySetup = Pick<
+  GameSetup,
+  | "creating"
+  | "firstMember"
+  | "groupMembers"
+  | "recent"
+  | "rules"
+  | "seats"
+  | "code"
+  | "count"
+  | "rest"
+  | "hasThree"
+  | "automaticOpening"
+  | "valid"
+  | "swap"
+  | "start"
+>;
+const props = defineProps<{ setup: LobbySetup }>();
 const panel = defineModel<string>("panel", { required: true });
 const emit = defineEmits(["back"]);
 const store = useTable();

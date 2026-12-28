@@ -10,11 +10,14 @@ import HintControls from "./HintControls.vue";
 import { useGameSetup } from "./useGameSetup";
 import { computed, ref, watch, toRefs, onMounted, onUnmounted } from "vue";
 import { storeToRefs } from "pinia";
-import { useTable, type Event as PlayEvent } from "./store";
+import { useTable } from "./store";
 import RoundHistory from "./RoundHistory.vue";
 import PlayerHand from "./PlayerHand.vue";
 import Card from "./PlayingCard.vue";
-import { isJoker, suits, ranks, label } from "./cards";
+import { suits, ranks, label } from "./cards";
+import { useFullscreen } from "./useFullscreen";
+import { useTableLayout } from "./useTableLayout";
+import { useCardSelection } from "./useCardSelection";
 const store = useTable();
 const { game: g, profile, busy, error, selected } = storeToRefs(store);
 const { send, home } = store;
@@ -65,31 +68,10 @@ watch(
     if (removed) panel.value = "";
   },
 );
-const opponent = ref<number>();
-watch(
-  () => [g.value?.me, g.value?.code, g.value?.done] as const,
-  (next, prev) => {
-    if (next.some((v, i) => v !== prev[i])) opponent.value = undefined;
-  },
-);
-const fullscreen = ref(false);
-function syncScreen() {
-  fullscreen.value = !!document.fullscreenElement;
-}
-onMounted(() => document.addEventListener("fullscreenchange", syncScreen));
-onUnmounted(() => document.removeEventListener("fullscreenchange", syncScreen));
-async function toggleScreen() {
-  try {
-    if (document.fullscreenElement) await document.exitFullscreen();
-    else await document.documentElement.requestFullscreen();
-  } catch {
-    error.value = "Layar penuh tidak tersedia di browser ini.";
-  }
-}
-const panel = ref(""),
-  joker = ref(-1),
-  face = ref(0),
-  now = ref(Date.now());
+const { fullscreen, toggleScreen } = useFullscreen(error);
+const { opponent, flight, position, standings, place } = useTableLayout();
+const panel = ref("");
+const now = ref(Date.now());
 const seen = ref(0);
 const latestMessage = computed(() => g.value?.chat?.at(-1));
 watch([panel, latestMessage], ([open, last]) => {
@@ -103,6 +85,10 @@ const myTurn = computed(
     !g.value?.preparing &&
     !busy.value,
 );
+const { face, choose, useCards, confirmJoker } = useCardSelection(
+  panel,
+  myTurn,
+);
 const voter = ref<number>();
 const opened = ref(-1);
 const covered = computed(() => {
@@ -113,28 +99,11 @@ const covered = computed(() => {
     return opened.value !== game.version;
   return !game.hand.length;
 });
-const flight = ref<PlayEvent>();
-let flightTimer: number;
 watch(
   () => g.value?.version,
   () => {
     opened.value = -1;
     voter.value = undefined;
-    if (panel.value === "Joker" && !g.value?.hand.includes(joker.value)) {
-      pendingJokers = [];
-      panel.value = "";
-    }
-  },
-);
-watch(
-  () => g.value?.history?.length,
-  (v, old) => {
-    const event = g.value?.history?.at(-1);
-    if (old !== undefined && v !== old && event?.moves.length) {
-      flight.value = event;
-      clearTimeout(flightTimer);
-      flightTimer = window.setTimeout(() => (flight.value = undefined), 650);
-    }
   },
 );
 async function reveal() {
@@ -142,100 +111,6 @@ async function reveal() {
   await send("open", { target: voter.value });
   if (version !== undefined && version === g.value?.version && !error.value)
     opened.value = version;
-}
-function position(p: number) {
-  const game = g.value!;
-  const angle =
-    (2 *
-      Math.PI *
-      (game.order.indexOf(p) - game.order.indexOf(game.local ? 0 : game.me))) /
-    game.order.length;
-  const x = -Math.sin(angle) * 40,
-    y = Math.cos(angle) * 41;
-  return {
-    left: 50 + x + "%",
-    top: `max(min(46px, 17cqh), ${50 + y}%)`,
-    "--offset": -x + "cqw",
-    "--dx": x + "cqw",
-    "--dy": y + "cqh",
-  };
-}
-// Urutkan nomor kursi untuk hasil saja. Posisi pemain di meja tetap sama.
-const standings = computed(() => {
-  const game = g.value;
-  if (!game?.done) return [];
-  const victims = game.bombVictims ?? [];
-  const remaining = game.names
-    .map((_, p) => p)
-    .filter((p) => !game.finish.includes(p) && !victims.includes(p));
-  return [...game.finish, ...remaining, ...victims];
-});
-function place(p: number) {
-  const game = g.value!;
-  const victims = game.bombVictims ?? [];
-  if (victims.includes(p))
-    return (
-      "#" +
-      (game.names.length - victims.length + victims.indexOf(p) + 1) +
-      " · " +
-      game.results[p]
-    );
-  if (game.done && !game.finish.includes(p)) {
-    const status =
-      victims.length && game.results[p] === "Pecundang"
-        ? "Charity"
-        : game.results[p];
-    return (
-      "#" + (standings.value.indexOf(p) + 1) + (status ? " · " + status : "")
-    );
-  }
-  const i = game.finish.indexOf(p);
-  return i < 0
-    ? game.results[p]
-    : "#" + (i + 1) + (game.results[p]?.includes("BOM") ? " · BOM" : "");
-}
-function move(c: number) {
-  return selected.value.find((m) => m[0] === c);
-}
-let pendingJokers: number[] = [];
-function useCards(cards: number[]) {
-  store.cancelHint();
-  selected.value = cards
-    .filter((id) => !isJoker(id))
-    .map((id) => [id, id % 54]);
-  pendingJokers = cards.filter(isJoker);
-  nextJoker();
-}
-function nextJoker() {
-  const id = pendingJokers.shift();
-  if (id === undefined) {
-    panel.value = "";
-    return;
-  }
-  joker.value = id;
-  face.value = 0;
-  panel.value = "Joker";
-}
-function choose(c: number) {
-  if (g.value?.offer) {
-    if (!myTurn.value || g.value.offer.card) return;
-    if (move(c)) {
-      selected.value = [];
-      return;
-    }
-    selected.value = [];
-    if (g.value.offerMode === "show") {
-      selected.value = [[c, c % 54]];
-      return;
-    }
-  }
-  if (move(c)) selected.value = selected.value.filter((m) => m[0] !== c);
-  else if (selected.value.length < 5) {
-    if (isJoker(c)) {
-      pendingJokers = [c];
-      nextJoker();
-    } else selected.value.push([c, c % 54]);
-  }
 }
 const clock = window.setInterval(() => (now.value = Date.now()), 500);
 onMounted(() => send("list"));
@@ -265,7 +140,12 @@ onUnmounted(() => clearInterval(clock));
   </header>
   <main>
     <ClubPanel v-if="!g && inGroups && !creating" @create="configureGroup" />
-    <GameLobby v-else-if="!g" :setup="setup" v-model:panel="panel" @back="back" />
+    <GameLobby
+      v-else-if="!g"
+      :setup="setup"
+      v-model:panel="panel"
+      @back="back"
+    />
     <section v-else-if="g.removed" class="setup waiting">
       <h2>Anda dikeluarkan melalui voting</h2>
       <p>Hasil pertandingan Anda tercatat kalah.</p>
@@ -776,13 +656,7 @@ onUnmounted(() => clearInterval(clock));
             {{ ranks[Math.floor((n - 1) / 4)] }}{{ suits[(n - 1) % 4] }}
           </button>
         </div>
-        <button
-          class="gold full"
-          @click="
-            selected.push([joker, face]);
-            nextJoker();
-          "
-        >
+        <button class="gold full" @click="confirmJoker">
           Gunakan {{ label(face) }}
         </button></template
       >

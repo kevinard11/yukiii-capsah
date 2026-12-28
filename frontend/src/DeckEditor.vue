@@ -3,7 +3,13 @@ import DiscardedCards from "./DiscardedCards.vue";
 import { label } from "./cards";
 import { toRefs } from "vue";
 import type { GameSetup } from "./useGameSetup";
-const props = defineProps<{ setup: GameSetup }>();
+type DeckSetup = Pick<
+  GameSetup,
+  "count" | "rest" | "manualDiscards" | "excluded"
+> & {
+  rules: Pick<GameSetup["rules"], "auto" | "random_discard" | "decks">;
+};
+const props = defineProps<{ setup: DeckSetup }>();
 const { count, rest, rules, manualDiscards, excluded } = toRefs(props.setup);
 function toggle(card: number) {
   excluded.value = excluded.value.includes(card)
